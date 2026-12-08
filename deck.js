@@ -1,4 +1,5 @@
 /* ---------- DATA: add more categories/words here later ---------- */
+/* Optional "aliases": extra names that also count as a correct imposter guess. */
 const BASE_DECK = [
   // =========================
   // FOOD
@@ -5386,5 +5387,735 @@ const BASE_DECK = [
       medium: "Hills",
       hard: "Spring"
     }
+  },
+
+  // =========================
+  // FAMOUS PEOPLE
+  // "aliases" = other names that also count as a correct imposter guess
+  // =========================
+  {
+    category: "Famous People",
+    word: "Rajesh Hamal",
+    hints: {
+      easy: "Actor",
+      medium: "Superstar",
+      hard: "Nineties"
+    },
+    aliases: ["Hamal"]
+  },
+  {
+    category: "Famous People",
+    word: "Dayahang Rai",
+    hints: {
+      easy: "Actor",
+      medium: "Kabaddi",
+      hard: "Villager"
+    },
+    aliases: ["Dayahang"]
+  },
+  {
+    category: "Famous People",
+    word: "Anmol KC",
+    hints: {
+      easy: "Actor",
+      medium: "Heartthrob",
+      hard: "Famous dad"
+    },
+    aliases: ["Anmol"]
+  },
+  {
+    category: "Famous People",
+    word: "Priyanka Karki",
+    hints: {
+      easy: "Actress",
+      medium: "Model",
+      hard: "Glamour"
+    }
+  },
+  {
+    category: "Famous People",
+    word: "Manisha Koirala",
+    hints: {
+      easy: "Actress",
+      medium: "Bollywood",
+      hard: "Dil Se"
+    },
+    aliases: ["Manisha"]
+  },
+  {
+    category: "Famous People",
+    word: "Hari Bansha Acharya",
+    hints: {
+      easy: "Comedian",
+      medium: "Duo",
+      hard: "Satire"
+    },
+    aliases: ["Hari Bansha", "Hari Bamsha Acharya"]
+  },
+  {
+    category: "Famous People",
+    word: "Wilson Bikram Rai",
+    hints: {
+      easy: "Comedian",
+      medium: "Meri Bassai",
+      hard: "Television"
+    },
+    aliases: ["Wilson Bikram", "Kale"]
+  },
+  {
+    category: "Famous People",
+    word: "Narayan Gopal",
+    hints: {
+      easy: "Singer",
+      medium: "Legend",
+      hard: "Emperor"
+    }
+  },
+  {
+    category: "Famous People",
+    word: "Ani Choying Drolma",
+    hints: {
+      easy: "Singer",
+      medium: "Nun",
+      hard: "Charity"
+    },
+    aliases: ["Ani Choying", "Choying Drolma"]
+  },
+  {
+    category: "Famous People",
+    word: "Yama Buddha",
+    hints: {
+      easy: "Rapper",
+      medium: "Hip hop",
+      hard: "Legacy"
+    },
+    aliases: ["Anil Adhikari"]
+  },
+  {
+    category: "Famous People",
+    word: "Paras Khadka",
+    hints: {
+      easy: "Cricketer",
+      medium: "Former captain",
+      hard: "Pioneer"
+    },
+    aliases: ["Paras"]
+  },
+  {
+    category: "Famous People",
+    word: "Dipendra Singh Airee",
+    hints: {
+      easy: "Cricketer",
+      medium: "Sixes",
+      hard: "Record"
+    },
+    aliases: ["Dipendra Airee", "Airee", "Dipendra Singh Airi"]
+  },
+  {
+    category: "Famous People",
+    word: "Nirmal Purja",
+    hints: {
+      easy: "Mountaineer",
+      medium: "Fourteen peaks",
+      hard: "Netflix"
+    },
+    aliases: ["Nimsdai", "Nims", "Nirmal"]
+  },
+  {
+    category: "Famous People",
+    word: "Kami Rita Sherpa",
+    hints: {
+      easy: "Climber",
+      medium: "Record",
+      hard: "Repeat"
+    },
+    aliases: ["Kami Rita"]
+  },
+  {
+    category: "Famous People",
+    word: "Tenzing Norgay",
+    hints: {
+      easy: "Everest",
+      medium: "1953",
+      hard: "Hillary"
+    },
+    aliases: ["Tenzing", "Tenzing Norgay Sherpa"]
+  },
+  {
+    category: "Famous People",
+    word: "Balen Shah",
+    hints: {
+      easy: "Politician",
+      medium: "Rapper",
+      hard: "Sunglasses"
+    },
+    aliases: ["Balen", "Balendra Shah"]
+  },
+  {
+    category: "Famous People",
+    word: "Prachanda",
+    hints: {
+      easy: "Politician",
+      medium: "Maoist",
+      hard: "Fierce"
+    },
+    aliases: ["Pushpa Kamal Dahal", "Dahal"]
+  },
+  {
+    category: "Famous People",
+    word: "KP Sharma Oli",
+    hints: {
+      easy: "Politician",
+      medium: "UML",
+      hard: "Ayodhya"
+    },
+    aliases: ["KP Oli", "Oli", "Khadga Prasad Oli"]
+  },
+  {
+    category: "Famous People",
+    word: "Prithvi Narayan Shah",
+    hints: {
+      easy: "King",
+      medium: "Unification",
+      hard: "Gorkha"
+    },
+    aliases: ["Prithvi Narayan", "Prithvi"]
+  },
+  {
+    category: "Famous People",
+    word: "Bhanubhakta Acharya",
+    hints: {
+      easy: "Poet",
+      medium: "Ramayana",
+      hard: "Grass cutter"
+    },
+    aliases: ["Bhanubhakta"]
+  },
+  {
+    category: "Famous People",
+    word: "Laxmi Prasad Devkota",
+    hints: {
+      easy: "Poet",
+      medium: "Muna Madan",
+      hard: "Mahakavi"
+    },
+    aliases: ["Devkota", "Lakshmi Prasad Devkota"]
+  },
+  {
+    category: "Famous People",
+    word: "Binod Chaudhary",
+    hints: {
+      easy: "Billionaire",
+      medium: "Noodles",
+      hard: "Business"
+    },
+    aliases: ["Binod"]
+  },
+  {
+    category: "Famous People",
+    word: "Shah Rukh Khan",
+    hints: {
+      easy: "Bollywood",
+      medium: "Romance",
+      hard: "Open arms"
+    },
+    aliases: ["SRK", "Shahrukh", "King Khan"]
+  },
+  {
+    category: "Famous People",
+    word: "Salman Khan",
+    hints: {
+      easy: "Bollywood",
+      medium: "Bigg Boss",
+      hard: "Bhai"
+    },
+    aliases: ["Salman", "Bhaijaan", "Sallu"]
+  },
+  {
+    category: "Famous People",
+    word: "Amitabh Bachchan",
+    hints: {
+      easy: "Bollywood",
+      medium: "Quiz show",
+      hard: "Baritone"
+    },
+    aliases: ["Big B", "Amitabh", "Bachchan"]
+  },
+  {
+    category: "Famous People",
+    word: "Priyanka Chopra",
+    hints: {
+      easy: "Actress",
+      medium: "Hollywood",
+      hard: "Miss World"
+    },
+    aliases: ["Priyanka", "Priyanka Chopra Jonas"]
+  },
+  {
+    category: "Famous People",
+    word: "Deepika Padukone",
+    hints: {
+      easy: "Actress",
+      medium: "Bollywood",
+      hard: "Badminton"
+    },
+    aliases: ["Deepika"]
+  },
+  {
+    category: "Famous People",
+    word: "Alia Bhatt",
+    hints: {
+      easy: "Actress",
+      medium: "Bollywood",
+      hard: "Gangubai"
+    },
+    aliases: ["Alia"]
+  },
+  {
+    category: "Famous People",
+    word: "Allu Arjun",
+    hints: {
+      easy: "Actor",
+      medium: "Pushpa",
+      hard: "Stylish"
+    },
+    aliases: ["Allu", "Bunny"]
+  },
+  {
+    category: "Famous People",
+    word: "Prabhas",
+    hints: {
+      easy: "Actor",
+      medium: "Baahubali",
+      hard: "Telugu"
+    }
+  },
+  {
+    category: "Famous People",
+    word: "Rajinikanth",
+    hints: {
+      easy: "Actor",
+      medium: "Superstar",
+      hard: "Tamil"
+    },
+    aliases: ["Rajini", "Thalaivar", "Rajnikanth"]
+  },
+  {
+    category: "Famous People",
+    word: "Prabhu Deva",
+    hints: {
+      easy: "Dancer",
+      medium: "Choreographer",
+      hard: "Rubber"
+    }
+  },
+  {
+    category: "Famous People",
+    word: "Arijit Singh",
+    hints: {
+      easy: "Singer",
+      medium: "Heartbreak",
+      hard: "Playback"
+    },
+    aliases: ["Arijit"]
+  },
+  {
+    category: "Famous People",
+    word: "A. R. Rahman",
+    hints: {
+      easy: "Composer",
+      medium: "Oscar",
+      hard: "Madras"
+    },
+    aliases: ["Rahman"]
+  },
+  {
+    category: "Famous People",
+    word: "Lata Mangeshkar",
+    hints: {
+      easy: "Singer",
+      medium: "Nightingale",
+      hard: "Legend"
+    },
+    aliases: ["Lata", "Lata Didi"]
+  },
+  {
+    category: "Famous People",
+    word: "Virat Kohli",
+    hints: {
+      easy: "Cricketer",
+      medium: "Chasing",
+      hard: "Bangalore"
+    },
+    aliases: ["Kohli", "Virat", "King Kohli"]
+  },
+  {
+    category: "Famous People",
+    word: "MS Dhoni",
+    hints: {
+      easy: "Cricketer",
+      medium: "Finisher",
+      hard: "Helicopter"
+    },
+    aliases: ["Dhoni", "Mahi", "Thala", "Mahendra Singh Dhoni"]
+  },
+  {
+    category: "Famous People",
+    word: "Sachin Tendulkar",
+    hints: {
+      easy: "Cricketer",
+      medium: "Centuries",
+      hard: "God"
+    },
+    aliases: ["Sachin", "Tendulkar"]
+  },
+  {
+    category: "Famous People",
+    word: "Neeraj Chopra",
+    hints: {
+      easy: "Athlete",
+      medium: "Javelin",
+      hard: "Gold"
+    },
+    aliases: ["Neeraj"]
+  },
+  {
+    category: "Famous People",
+    word: "Kapil Sharma",
+    hints: {
+      easy: "Comedian",
+      medium: "Talk show",
+      hard: "Laughter"
+    },
+    aliases: ["Kapil"]
+  },
+  {
+    category: "Famous People",
+    word: "CarryMinati",
+    hints: {
+      easy: "YouTuber",
+      medium: "Roast",
+      hard: "Gaming"
+    },
+    aliases: ["Carry", "Ajey Nagar"]
+  },
+  {
+    category: "Famous People",
+    word: "Bhuvan Bam",
+    hints: {
+      easy: "YouTuber",
+      medium: "Vines",
+      hard: "Characters"
+    },
+    aliases: ["Bhuvan", "BB Ki Vines"]
+  },
+  {
+    category: "Famous People",
+    word: "Total Gaming",
+    hints: {
+      easy: "Gamer",
+      medium: "Free Fire",
+      hard: "Headshot"
+    },
+    aliases: ["Ajjubhai", "Ajju Bhai"]
+  },
+  {
+    category: "Famous People",
+    word: "Mahatma Gandhi",
+    hints: {
+      easy: "Freedom",
+      medium: "Non-violence",
+      hard: "Spinning wheel"
+    },
+    aliases: ["Gandhi", "Gandhiji", "Bapu", "Mohandas Gandhi"]
+  },
+  {
+    category: "Famous People",
+    word: "Narendra Modi",
+    hints: {
+      easy: "Prime minister",
+      medium: "Gujarat",
+      hard: "Tea"
+    },
+    aliases: ["Modi", "Modiji"]
+  },
+  {
+    category: "Famous People",
+    word: "A. P. J. Abdul Kalam",
+    hints: {
+      easy: "Scientist",
+      medium: "President",
+      hard: "Missiles"
+    },
+    aliases: ["Abdul Kalam", "Kalam"]
+  },
+  {
+    category: "Famous People",
+    word: "Ratan Tata",
+    hints: {
+      easy: "Businessman",
+      medium: "Philanthropy",
+      hard: "Nano"
+    },
+    aliases: ["Tata"]
+  },
+  {
+    category: "Famous People",
+    word: "Cristiano Ronaldo",
+    hints: {
+      easy: "Footballer",
+      medium: "Portugal",
+      hard: "Siuuu"
+    },
+    aliases: ["Ronaldo", "CR7", "Cristiano"]
+  },
+  {
+    category: "Famous People",
+    word: "Lionel Messi",
+    hints: {
+      easy: "Footballer",
+      medium: "Argentina",
+      hard: "Left foot"
+    },
+    aliases: ["Messi", "Leo Messi"]
+  },
+  {
+    category: "Famous People",
+    word: "Michael Jordan",
+    hints: {
+      easy: "Basketball",
+      medium: "Bulls",
+      hard: "Sneakers"
+    },
+    aliases: ["Jordan"]
+  },
+  {
+    category: "Famous People",
+    word: "Usain Bolt",
+    hints: {
+      easy: "Sprinter",
+      medium: "Jamaica",
+      hard: "Lightning"
+    },
+    aliases: ["Bolt"]
+  },
+  {
+    category: "Famous People",
+    word: "Serena Williams",
+    hints: {
+      easy: "Tennis",
+      medium: "Sisters",
+      hard: "Grand Slam"
+    },
+    aliases: ["Serena"]
+  },
+  {
+    category: "Famous People",
+    word: "Taylor Swift",
+    hints: {
+      easy: "Singer",
+      medium: "Eras",
+      hard: "Breakups"
+    },
+    aliases: ["Taylor", "T Swift", "Tay Tay"]
+  },
+  {
+    category: "Famous People",
+    word: "Michael Jackson",
+    hints: {
+      easy: "Pop star",
+      medium: "Moonwalk",
+      hard: "Glove"
+    },
+    aliases: ["Jackson", "King of Pop"]
+  },
+  {
+    category: "Famous People",
+    word: "Justin Bieber",
+    hints: {
+      easy: "Singer",
+      medium: "Canada",
+      hard: "Baby"
+    },
+    aliases: ["Bieber"]
+  },
+  {
+    category: "Famous People",
+    word: "Eminem",
+    hints: {
+      easy: "Rapper",
+      medium: "Detroit",
+      hard: "Alter ego"
+    },
+    aliases: ["Slim Shady", "Marshall Mathers"]
+  },
+  {
+    category: "Famous People",
+    word: "Shakira",
+    hints: {
+      easy: "Singer",
+      medium: "Colombia",
+      hard: "Hips"
+    }
+  },
+  {
+    category: "Famous People",
+    word: "Beyoncé",
+    hints: {
+      easy: "Singer",
+      medium: "Destiny's Child",
+      hard: "Lemonade"
+    },
+    aliases: ["Queen Bey"]
+  },
+  {
+    category: "Famous People",
+    word: "Dwayne Johnson",
+    hints: {
+      easy: "Actor",
+      medium: "Wrestler",
+      hard: "Eyebrow"
+    },
+    aliases: ["The Rock", "Rock"]
+  },
+  {
+    category: "Famous People",
+    word: "Leonardo DiCaprio",
+    hints: {
+      easy: "Actor",
+      medium: "Titanic",
+      hard: "Bear"
+    },
+    aliases: ["DiCaprio", "Leo DiCaprio", "Leonardo"]
+  },
+  {
+    category: "Famous People",
+    word: "Jackie Chan",
+    hints: {
+      easy: "Actor",
+      medium: "Kung fu",
+      hard: "Stunts"
+    },
+    aliases: ["Jackie"]
+  },
+  {
+    category: "Famous People",
+    word: "MrBeast",
+    hints: {
+      easy: "YouTuber",
+      medium: "Giveaways",
+      hard: "Chocolate"
+    },
+    aliases: ["Jimmy Donaldson"]
+  },
+  {
+    category: "Famous People",
+    word: "PewDiePie",
+    hints: {
+      easy: "YouTuber",
+      medium: "Sweden",
+      hard: "Bro fist"
+    },
+    aliases: ["Pewds", "Felix Kjellberg"]
+  },
+  {
+    category: "Famous People",
+    word: "IShowSpeed",
+    hints: {
+      easy: "Streamer",
+      medium: "Loud",
+      hard: "Barking"
+    },
+    aliases: ["Speed"]
+  },
+  {
+    category: "Famous People",
+    word: "Ninja",
+    hints: {
+      easy: "Streamer",
+      medium: "Fortnite",
+      hard: "Blue hair"
+    },
+    aliases: ["Tyler Blevins"]
+  },
+  {
+    category: "Famous People",
+    word: "Faker",
+    hints: {
+      easy: "Esports",
+      medium: "League of Legends",
+      hard: "Korea"
+    },
+    aliases: ["Lee Sang-hyeok"]
+  },
+  {
+    category: "Famous People",
+    word: "Elon Musk",
+    hints: {
+      easy: "Billionaire",
+      medium: "Rockets",
+      hard: "Electric"
+    },
+    aliases: ["Musk", "Elon"]
+  },
+  {
+    category: "Famous People",
+    word: "Bill Gates",
+    hints: {
+      easy: "Billionaire",
+      medium: "Microsoft",
+      hard: "Charity"
+    },
+    aliases: ["Gates"]
+  },
+  {
+    category: "Famous People",
+    word: "Steve Jobs",
+    hints: {
+      easy: "Tech founder",
+      medium: "Apple",
+      hard: "Turtleneck"
+    },
+    aliases: ["Jobs"]
+  },
+  {
+    category: "Famous People",
+    word: "Albert Einstein",
+    hints: {
+      easy: "Scientist",
+      medium: "Relativity",
+      hard: "Messy hair"
+    },
+    aliases: ["Einstein"]
+  },
+  {
+    category: "Famous People",
+    word: "Barack Obama",
+    hints: {
+      easy: "President",
+      medium: "Hope",
+      hard: "Hawaii"
+    },
+    aliases: ["Obama"]
+  },
+  {
+    category: "Famous People",
+    word: "Donald Trump",
+    hints: {
+      easy: "President",
+      medium: "You're fired",
+      hard: "Golf"
+    },
+    aliases: ["Trump"]
+  },
+  {
+    category: "Famous People",
+    word: "Nelson Mandela",
+    hints: {
+      easy: "Freedom",
+      medium: "South Africa",
+      hard: "Prison"
+    },
+    aliases: ["Mandela", "Madiba"]
   }
 ];
