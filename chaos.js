@@ -1,24 +1,52 @@
-/* ---------- DATA: chaos rules. Add more here later ---------- */
-/* Each rule applies to the whole clue round, everyone follows it. */
+/* ---------- DATA: chaos rules ----------
+   Chaos mode only runs in Classic mode. Several rules can be active in one round.
+
+   id       stable key, saved in settings and in an active round
+   side     "imposter" | "crew" | "neutral": who the rule helps (groups the setup list)
+   name     short title shown on the cards
+   rule     the text everyone reads, in setup and during the round
+   clashes  ids that can never be active together with this one (checked both ways)
+   role     true for rules that secretly give one crew member a role; each role
+            takes a crew member, so these are limited by player count in app.js */
+
+const CHAOS_SIDES = [
+  { id:"imposter", title:"Helps the imposter" },
+  { id:"crew",     title:"Helps the crew" },
+  { id:"neutral",  title:"Neutral" }
+];
+
 const CHAOS_RULES = [
-  { name: "One syllable only",     rule: "Every clue must be a single-syllable word. Two syllables and you are instantly suspicious." },
-  { name: "No nouns",              rule: "Clues must be verbs or adjectives. No naming things." },
-  { name: "Silent round",          rule: "Nobody speaks. Act your clue out with gestures only." },
-  { name: "Starts with a vowel",   rule: "Every clue must begin with A, E, I, O or U." },
-  { name: "Double clue",           rule: "Everyone gives two clue words instead of one, back to back." },
-  { name: "Whisper it",            rule: "All clues must be whispered. Say it once, no repeats." },
-  { name: "Backwards order",       rule: "Ignore the suggested starting player. Go in reverse seating order." },
-  { name: "Rhyme chain",           rule: "Your clue must rhyme with the clue given right before yours." },
-  { name: "Exactly four letters",  rule: "Every clue must be exactly four letters long." },
-  { name: "Sing it",               rule: "You must sing your clue. Speaking it does not count." },
-  { name: "Eyes closed",           rule: "Everyone keeps their eyes shut for the whole clue round." },
-  { name: "Point and say",         rule: "You must point at another player while giving your clue." },
-  { name: "Emotion words only",    rule: "Your clue must be a feeling: happy, tense, lonely, proud, and so on." },
-  { name: "No first letter",       rule: "Your clue cannot start with the same letter as any earlier clue this round." },
-  { name: "Fake accent",           rule: "Deliver your clue in an accent that is not your own." },
-  { name: "Slow motion",           rule: "Say your clue as slowly as you possibly can. Stretch every sound." },
-  { name: "Vaguest wins",          rule: "Try to be as vague as you can while still being honest. Obvious clues are banned." },
-  { name: "Ten second limit",      rule: "You get ten seconds from your turn starting. Say nothing in time and you forfeit your clue." },
-  { name: "Stand up",              rule: "You must be standing to give your clue, and sit back down straight after." },
-  { name: "No repeats, ever",      rule: "If a clue has already been said this round, you cannot say anything close to it." }
+  { id:"noNouns",     side:"imposter", name:"No nouns",
+    rule:"Clues must be verbs or adjectives. No naming things.",
+    clashes:["silent"] },
+  { id:"silent",      side:"imposter", name:"Silent round",
+    rule:"Nobody speaks while giving clues. Act your clue out with gestures only.",
+    clashes:["noNouns","fourLetters"] },
+  { id:"fourLetters", side:"imposter", name:"Exactly four letters",
+    rule:"Every clue must be exactly four letters long.",
+    clashes:["silent"] },
+  { id:"firstLetter", side:"imposter", name:"First letter",
+    rule:"The imposter also knows the first letter of the secret word." },
+  { id:"twoGuesses",  side:"imposter", name:"Two guesses",
+    rule:"A caught imposter gets two tries at guessing the secret word.",
+    clashes:["noLastGuess"] },
+  { id:"sympathizer", side:"imposter", name:"Sympathizer", role:true,
+    rule:"One crew member secretly knows who the imposter is, and wins only if the imposter side wins." },
+  { id:"fool",        side:"imposter", name:"Fool", role:true,
+    rule:"One crew member secretly wins only if the group votes them out." },
+
+  { id:"detective",   side:"crew", name:"Detective", role:true,
+    rule:"One crew member secretly knows who the imposter is. A caught imposter can still win by naming the detective." },
+  { id:"noLastGuess", side:"crew", name:"No last guess",
+    rule:"A caught imposter does not get to guess the secret word.",
+    clashes:["twoGuesses"] },
+  { id:"secondVote",  side:"crew", name:"Second vote",
+    rule:"If the vote misses, the accused are shown innocent and the group votes once more." },
+
+  { id:"pass",        side:"neutral", name:"Pass",
+    rule:"Each player may pass once. Anyone who passes gives their clue at the end of the round." },
+  { id:"maybeNobody", side:"neutral", name:"Maybe nobody",
+    rule:"There might be no imposter this round. The vote gets a No one option." },
+  { id:"judge",       side:"neutral", name:"Judge",
+    rule:"A random player is the judge. No open discussion: after the clues, only the judge may ask questions, then the judge alone decides the vote." }
 ];

@@ -32,9 +32,11 @@ const state = {
   screen:"setup",
   round:null,
   revealIndex:0, flipped:false,
-  selectedVote:[],
+  selectedVote:[], voteNobody:false,
   caughtIds:[], uncaughtIds:[], caught:false, allCaught:false,
-  outcome:null,          // {winner:"imposters"|"crew"|"split", guessCorrect, reason}
+  verdict:null,          // "caught"|"missed"|"retry"|"fool"|"clear"|"empty", see resolveVote()
+  guessPath:null, guessesLeft:1, pathLocked:false, detectivePick:null,
+  outcome:null,          // {winner:"imposters"|"crew"|"split"|"fool"|"clear"|"empty", guessCorrect, reason, via}
   points:null,           // {playerName: pointsThisRound}
   timerEndAt:null, timerRemaining:0, timerPaused:false, timerFired:false, timerId:null
 };
@@ -57,6 +59,25 @@ function shuffle(a){
   return r;
 }
 function pick(arr){ return arr[Math.floor(Math.random() * arr.length)]; }
+function joinNames(names){
+  if(names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/* Forgiving comparison for the imposter's guess: ignores case, accents, spaces
+   and punctuation, so "spiderman" = "Spider-Man" and "beyonce" = "Beyoncé". */
+function normalizeGuess(s){
+  return String(s)
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")  // strip Latin accents
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");             // drop spaces/punctuation
+}
+function isCorrectGuess(guess, round){
+  const g = normalizeGuess(guess);
+  if(!g) return false;
+  const accepted = [round.word, ...(Array.isArray(round.aliases) ? round.aliases : [])];
+  return accepted.some(name => normalizeGuess(name) === g);
+}
 
 function roster(){ return state.round ? state.round.roster : players; }
 function fullDeck(){ return [...BASE_DECK, ...customDeck]; }
@@ -93,17 +114,31 @@ function save(){
   localStorage.setItem(K_SCORES, JSON.stringify(scores));
 }
 
+function resetScores(){
+  if(!Object.values(scores).some(n => n)){ toast("Scores are already 0."); return; }
+  if(!confirm("Reset everyone's score to 0? This can't be undone.")) return;
+  scores = {};
+  save();
+  if(state.screen === "result" && state.outcome){
+    state.points = null;   // drop the "(+3)" markers, they'd sit next to a 0
+    renderResult();
+    persist();
+  }
+  toast("Scores reset to 0."); haptic(BUZZ.tap);
+}
+
 /* ---------------- settings persistence ----------------
    Needed so that a restored round (or "play another round") keeps the
    same rules instead of silently falling back to the defaults. */
 
 const SETTING_IDS = ["imposterCount","imposterMode","difficulty","roundTime"];
-const TOGGLE_IDS  = ["chaosMode","randomStart","revealHint","impostersKnowEachOther"];
+const TOGGLE_IDS  = ["chaosMode","chaosRandom","randomStart","revealHint","impostersKnowEachOther"];
 
 function saveSettings(){
   const data = {cats:[...document.querySelectorAll('#categoryOptions input:checked')].map(x => x.value)};
   SETTING_IDS.forEach(id => data[id] = $(id).value);
   TOGGLE_IDS.forEach(id => data[id] = $(id).checked);
+  data.chaosRules = tickedChaosIds();
   localStorage.setItem(K_SETTINGS, JSON.stringify(data));
 }
 function loadSettings(){
@@ -113,8 +148,13 @@ function loadSettings(){
     if(typeof data[id] === "string" && [...$(id).options].some(o => o.value === data[id])) $(id).value = data[id];
   });
   TOGGLE_IDS.forEach(id => { if(typeof data[id] === "boolean") $(id).checked = data[id]; });
+  if(Array.isArray(data.chaosRules)){
+    document.querySelectorAll("#chaosRuleList input").forEach(cb => { cb.checked = data.chaosRules.includes(cb.value); });
+  }
   if(Array.isArray(data.cats) && data.cats.length){
-    document.querySelectorAll('#categoryOptions input').forEach(cb => { cb.checked = data.cats.includes(cb.value); });
+    /* A saved "All" also covers categories added since (e.g. new deck or custom ones). */
+    const all = data.cats.includes("__all__");
+    document.querySelectorAll('#categoryOptions input').forEach(cb => { cb.checked = all || data.cats.includes(cb.value); });
     syncAllCategoryBox();
   }
 }
@@ -131,6 +171,7 @@ function renderPlayers(){
     list.appendChild(row);
   });
   updateStartAvailability();
+  renderChaosSetup();   // role limits depend on the player count
 }
 $("playerList").addEventListener("click", e => {
   const btn = e.target.closest("[data-remove]");
@@ -198,7 +239,163 @@ function applyModeUI(){
   $("knowEachOtherLabel").textContent = undercover
     ? "Imposters cannot know each other in Undercover — they do not know they are imposters."
     : "Let imposters know who the other imposter(s) are during their private reveal.";
+  renderChaosSetup();
 }
+
+/* ---------------- chaos rules: setup ----------------
+   Rules live in chaos.js. Chaos only runs in Classic mode. "Random pick" draws
+   1 to CHAOS_RANDOM_MAX compatible rules per round; otherwise every ticked rule
+   plays, so the ticked set itself must be valid. */
+
+const CHAOS_BY_ID = Object.fromEntries(CHAOS_RULES.map(r => [r.id, r]));
+const CHAOS_RANDOM_MAX = 3;
+const NOBODY_CHANCE = 0.2;      // "Maybe nobody": about 1 round in 5 has no imposter
+const MIN_PLAIN_CREW = 2;       // roles may never leave fewer plain crew than this
+
+function chaosClash(a, b){
+  const ra = CHAOS_BY_ID[a], rb = CHAOS_BY_ID[b];
+  return !!(ra && rb && ((ra.clashes || []).includes(b) || (rb.clashes || []).includes(a)));
+}
+function tickedChaosIds(){
+  return [...document.querySelectorAll("#chaosRuleList input:checked")].map(cb => cb.value);
+}
+function maxImpostersFor(n){ return Math.max(1, Math.floor(n / 3)); }
+/* Largest imposter count the current setting can produce, used for role limits in setup. */
+function imposterCeiling(n){
+  const v = $("imposterCount").value;
+  return v === "random" ? maxImpostersFor(n) : Math.min(Number(v), maxImpostersFor(n));
+}
+function roleRoom(n, imposters){ return Math.max(0, n - imposters - MIN_PLAIN_CREW); }
+
+function buildChaosRuleList(){
+  const wrap = $("chaosRuleList");
+  wrap.innerHTML = CHAOS_SIDES.map(side => {
+    const rules = CHAOS_RULES.filter(r => r.side === side.id);
+    if(!rules.length) return "";
+    return `<div class="chaos-group-title">${escapeHtml(side.title)}</div>` + rules.map(r =>
+      `<label class="chaos-option" data-rule="${escapeAttr(r.id)}">`
+      + `<input type="checkbox" value="${escapeAttr(r.id)}" checked>`
+      + `<span><b>${escapeHtml(r.name)}.</b> ${escapeHtml(r.rule)}<span class="chaos-why hide"></span></span>`
+      + `</label>`
+    ).join("");
+  }).join("");
+  wrap.querySelectorAll("input").forEach(cb => cb.addEventListener("change", () => {
+    saveSettings();
+    renderChaosSetup();
+  }));
+}
+
+/* Problems that make a fixed ("play every ticked rule") set unplayable. */
+function chaosSetProblem(ids, n, imposters){
+  for(let i = 0; i < ids.length; i++){
+    for(let j = i + 1; j < ids.length; j++){
+      if(chaosClash(ids[i], ids[j])) return `${CHAOS_BY_ID[ids[i]].name} and ${CHAOS_BY_ID[ids[j]].name} clash. Untick one.`;
+    }
+  }
+  const roles = ids.filter(id => CHAOS_BY_ID[id].role).length;
+  const room = roleRoom(n, imposters);
+  if(roles > room){
+    return room === 0
+      ? `The Sympathizer, Fool and Detective need more players. ${n} players leaves no room for them.`
+      : `Too many roles for ${n} players: only ${room} of Sympathizer, Fool and Detective fit${$("imposterCount").value === "random" ? " (counting the most imposters Random can pick)" : ""}.`;
+  }
+  return null;
+}
+
+function renderChaosSetup(){
+  const classic = $("imposterMode").value === "classic";
+  const box = $("chaosMode");
+  box.disabled = !classic;
+  box.closest(".check").style.opacity = classic ? "" : ".45";
+  $("chaosLabel").innerHTML = classic
+    ? "<b>Chaos mode.</b> Adds twist rules to each round. Some help the imposter, some help the crew."
+    : "<b>Chaos mode</b> only works in Classic.";
+  const open = classic && box.checked;
+  $("chaosSetup").classList.toggle("hide", !open);
+  if(!open) return;
+
+  const random = $("chaosRandom").checked;
+  const ticked = tickedChaosIds();
+  const n = players.length;
+  const imposters = imposterCeiling(n);
+  const room = roleRoom(n, imposters);
+  const tickedRoles = ticked.filter(id => CHAOS_BY_ID[id].role).length;
+
+  /* In "every ticked rule" mode, block ticking anything that would make the set invalid. */
+  document.querySelectorAll("#chaosRuleList .chaos-option").forEach(row => {
+    const cb = row.querySelector("input");
+    const rule = CHAOS_BY_ID[cb.value];
+    let why = "";
+    if(!random && !cb.checked){
+      const clash = ticked.find(t => chaosClash(cb.value, t));
+      if(clash) why = `Clashes with ${CHAOS_BY_ID[clash].name}.`;
+      else if(rule.role && tickedRoles + 1 > room) why = room === 0 ? "Needs more players." : "No room for another role with this many players.";
+    }
+    cb.disabled = !!why;
+    row.classList.toggle("blocked", !!why);
+    const whyEl = row.querySelector(".chaos-why");
+    whyEl.textContent = why;
+    whyEl.classList.toggle("hide", !why);
+  });
+
+  let note = "", error = false;
+  if(!ticked.length){
+    note = "Tick at least one rule, or turn chaos mode off."; error = true;
+  }else if(!random){
+    const problem = chaosSetProblem(ticked, n, imposters);
+    if(problem){ note = problem; error = true; }
+    else if(tickedRoles && n - imposters - tickedRoles === MIN_PLAIN_CREW){
+      note = `Tight fit: with these roles only ${MIN_PLAIN_CREW} players are plain crew.`;
+    }
+  }else if(ticked.every(id => CHAOS_BY_ID[id].role) && room === 0){
+    note = `None of the ticked rules fit ${n} players. Tick a rule that is not a role.`; error = true;
+  }else if(tickedRoles > room){
+    note = room === 0
+      ? "Sympathizer, Fool and Detective are skipped: they need more players."
+      : `With ${n} players, at most ${room} role${room === 1 ? "" : "s"} can be drawn in a round.`;
+  }
+  $("chaosNote").textContent = note;
+  $("chaosNote").classList.toggle("hide", !note);
+  $("chaosNote").classList.toggle("error", error);
+}
+
+/* Pick the rules for a new round. Returns {ids} or {error}. */
+function chooseChaosRules(n, imposters){
+  const ticked = tickedChaosIds();
+  if(!ticked.length) return {error:"Tick at least one chaos rule, or turn chaos mode off."};
+  if(!$("chaosRandom").checked){
+    const problem = chaosSetProblem(ticked, n, imposterCeiling(n));
+    return problem ? {error:problem} : {ids:ticked};
+  }
+  const room = roleRoom(n, imposters);
+  const target = 1 + Math.floor(Math.random() * CHAOS_RANDOM_MAX);
+  const ids = [];
+  let roles = 0;
+  for(const id of shuffle(ticked)){
+    if(ids.length >= target) break;
+    const rule = CHAOS_BY_ID[id];
+    if(ids.some(other => chaosClash(id, other))) continue;
+    if(rule.role && roles >= room) continue;
+    ids.push(id);
+    if(rule.role) roles++;
+  }
+  if(!ids.length) return {error:`None of the ticked chaos rules fit ${n} players.`};
+  const order = CHAOS_RULES.map(r => r.id);
+  return {ids: ids.sort((a, b) => order.indexOf(a) - order.indexOf(b))};
+}
+
+/* ---------------- chaos rules: in a round ---------------- */
+
+function activeChaos(){
+  const ids = state.round && Array.isArray(state.round.chaos) ? state.round.chaos : [];
+  return ids.filter(id => CHAOS_BY_ID[id]);
+}
+function hasChaos(id){ return activeChaos().includes(id); }
+function firstLetterOf(word){ return ([...String(word).trim()][0] || "").toUpperCase(); }
+function imposterNames(){ return [...state.round.imposterIds].map(i => roster()[i]); }
+function judgeName(){ return state.round.judge != null ? roster()[state.round.judge] : null; }
+function guessWordAllowed(){ return !hasChaos("noLastGuess"); }
+function detectiveNamingAllowed(){ return hasChaos("detective") && state.round.roles.detective != null; }
 
 /* ---------------- round setup ---------------- */
 
@@ -226,11 +423,20 @@ function startGame(){
 
   const mode = $("imposterMode").value;
   const roundRoster = [...players];
-  const maxImposters = Math.max(1, Math.floor(roundRoster.length / 3));
+  const n = roundRoster.length;
+  const maxImposters = maxImpostersFor(n);
   const countSetting = $("imposterCount").value;
   const requested = countSetting === "random"
     ? Math.floor(Math.random() * maxImposters) + 1
     : Math.min(Number(countSetting), maxImposters);
+
+  let chaos = [];
+  if(mode === "classic" && $("chaosMode").checked){
+    const picked = chooseChaosRules(n, requested);
+    if(picked.error){ toast(picked.error); haptic(BUZZ.error); return; }
+    chaos = picked.ids;
+  }
+  const rule = id => chaos.includes(id);
 
   let decoy = null;
   if(mode === "undercover"){
@@ -238,29 +444,55 @@ function startGame(){
     if(!decoy){ toast("Undercover needs at least two words available."); return; }
   }
 
+  /* "Maybe nobody": sometimes there is no imposter at all. The vote still asks for
+     the usual count (plus a "No one" option), so the screen gives nothing away. */
+  const noImposter = rule("maybeNobody") && Math.random() < NOBODY_CHANCE;
+  const imposterIds = noImposter ? new Set() : randomImposters(requested, n);
+
+  /* Secret roles go to distinct crew members. Detective and Sympathizer only make
+     sense when there is an imposter to know about, so rounds with no imposter skip
+     them; the roles are secret, so nobody can tell they are missing. */
+  const crewPool = shuffle([...Array(n).keys()].filter(i => !imposterIds.has(i)));
+  const roles = {sympathizer:null, fool:null, detective:null};
+  Object.keys(roles).forEach(role => {
+    if(!rule(role)) return;
+    if(noImposter && role !== "fool") return;
+    roles[role] = crewPool.pop() ?? null;
+  });
+  /* The judge is anyone without a role, so possibly an imposter. */
+  const roleHolders = Object.values(roles).filter(i => i != null);
+  const judge = rule("judge")
+    ? pick([...Array(n).keys()].filter(i => !roleHolders.includes(i)))
+    : null;
+
   state.round = {
     roster: roundRoster,
     categories: selectedCategories,
     category: entry.category,
     word: entry.word,
+    aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
     mode,
     hint: mode === "classic" ? (entry.hints[$("difficulty").value] || entry.hints.medium) : null,
     decoy,
-    imposterIds: randomImposters(requested, roundRoster.length),
-    actualImposterCount: requested,
+    imposterIds,
+    voteSize: requested,              // how many players the vote asks for
     randomImposters: countSetting === "random",
     impostersKnowEachOther: mode !== "undercover" && $("impostersKnowEachOther").checked,
     revealGivenInfo: $("revealHint").checked,
-    startingIndex: $("randomStart").checked ? Math.floor(Math.random() * roundRoster.length) : 0,
+    startingIndex: $("randomStart").checked ? Math.floor(Math.random() * n) : 0,
     discussionTime: Number($("roundTime").value),
-    chaos: $("chaosMode").checked ? pick(CHAOS_RULES) : null,
-    vote: null
+    chaos,                            // active chaos rule ids
+    roles,                            // roster index per secret role, or null
+    judge,                            // roster index, or null
+    votes: [],                        // each locked vote: list of ids ([] = "No one")
+    cleared: []                       // shown innocent by a missed first vote
   };
 
   roundRoster.forEach(p => { if(scores[p] == null) scores[p] = 0; });
 
-  state.revealIndex = 0; state.flipped = false; state.selectedVote = [];
+  state.revealIndex = 0; state.flipped = false; state.selectedVote = []; state.voteNobody = false;
   state.caughtIds = []; state.uncaughtIds = []; state.caught = false; state.allCaught = false;
+  state.verdict = null; state.guessPath = null; state.guessesLeft = 1; state.pathLocked = false; state.detectivePick = null;
   state.outcome = null; state.points = null;
   stopTimer(); state.timerEndAt = null; state.timerRemaining = 0; state.timerPaused = false; state.timerFired = false;
 
@@ -305,6 +537,18 @@ function prepareReveal(){
   $("frontPartners").textContent = showPartners ? `Other imposter${partners.length>1?"s":""}: ${partners.join(", ")}` : "";
   $("frontPartners").classList.toggle("hide", !showPartners);
 
+  /* Chaos extras: the imposter's first letter, or a crew member's secret role. */
+  const roles = state.round.roles;
+  const imps = imposterNames();
+  const whoIs = imps.length > 1 ? `The imposters are ${joinNames(imps)}.` : `The imposter is ${imps[0]}.`;
+  let extra = "";
+  if(isImposter && mode === "classic" && hasChaos("firstLetter")) extra = `First letter: ${firstLetterOf(state.round.word)}`;
+  else if(i === roles.sympathizer) extra = `You are the Sympathizer. ${whoIs} You win only if the imposter side wins.`;
+  else if(i === roles.detective)   extra = `You are the Detective. ${whoIs} Steer the vote quietly: a caught imposter can win by naming you.`;
+  else if(i === roles.fool)        extra = "You are the Fool. You win only if the group votes you out.";
+  $("frontRole").textContent = extra;
+  $("frontRole").classList.toggle("hide", !extra);
+
   $("secretCard").classList.remove("flipped");
   state.flipped = false;
   $("flipDot").classList.remove("on");
@@ -340,17 +584,25 @@ function hideCard(){
 
 /* ---------------- briefing ---------------- */
 
-function renderChaosCard(cardId, nameId, ruleId){
-  const chaos = state.round && state.round.chaos;
-  $(cardId).classList.toggle("hide", !chaos);
-  if(chaos){
-    $(nameId).textContent = chaos.name;
-    $(ruleId).textContent = chaos.rule;
+function chaosRuleText(id){
+  const judge = judgeName();
+  if(id === "judge" && judge){
+    return `${judge} is the judge. No open discussion: after the clues, only ${judge} may ask questions, then decides the vote alone.`;
   }
+  return CHAOS_BY_ID[id].rule;
+}
+function renderChaosList(cardId, listId){
+  const ids = activeChaos();
+  $(cardId).classList.toggle("hide", !ids.length);
+  $(cardId).querySelector(".chaos-label").textContent = ids.length > 1 ? "Chaos rules" : "Chaos rule";
+  $(listId).innerHTML = ids.map(id =>
+    `<div class="chaos-item"><div class="chaos-name">${escapeHtml(CHAOS_BY_ID[id].name)}</div>`
+    + `<div class="chaos-rule">${escapeHtml(chaosRuleText(id))}</div></div>`
+  ).join("");
 }
 function renderBriefing(){
   $("startingPlayer").textContent = roster()[state.round.startingIndex];
-  renderChaosCard("briefChaos","briefChaosName","briefChaosRule");
+  renderChaosList("briefChaos","briefChaosList");
 }
 function startBriefing(){
   renderBriefing();
@@ -403,30 +655,64 @@ function renderDiscussion(){
   const list = roster();
   $("clueTurnName").textContent = list[state.round.startingIndex];
   $("turnCounter").textContent = `Start: ${state.round.startingIndex + 1} / ${list.length}`;
-  renderChaosCard("discussChaos","discussChaosName","discussChaosRule");
+  const judge = judgeName();
+  $("discussionSub").textContent = judge
+    ? `One word per player. Then no open discussion: only ${judge}, the judge, asks questions.`
+    : "One word per player. Keep clues useful, but do not say the secret word.";
+  $("finishDiscussion").textContent = judge ? "Judge decides" : "Go to vote";
+  renderChaosList("discussChaos","discussChaosList");
   renderTimer();
 }
 
 /* ---------------- vote ---------------- */
 
 function voteRequirementText(){
+  const r = state.round;
+  const count = r.randomImposters
+    ? "Random imposter count: select every player you suspect."
+    : `Select exactly ${r.voteSize} player${r.voteSize>1?"s":""}.`;
+  const nobody = hasChaos("maybeNobody") ? " Or pick No one if you think there is no imposter." : "";
+  return count + nobody;
+}
+/* A vote button that cannot be picked: shown innocent by the first vote, or the judge themselves. */
+function voteBlockedLabel(i){
+  if(state.round.cleared.includes(i)) return "Shown innocent";
+  if(i === state.round.judge) return "Judge";
+  return "";
+}
+function voteReady(){
+  if(state.voteNobody) return true;
   return state.round.randomImposters
-    ? "Random imposter count: select every player the group suspects."
-    : `Select exactly ${state.round.actualImposterCount} player${state.round.actualImposterCount>1?"s":""}.`;
+    ? state.selectedVote.length >= 1
+    : state.selectedVote.length === state.round.voteSize;
 }
 function syncVoteUI(){
   const grid = $("voteGrid");
   grid.querySelectorAll(".vote-btn").forEach(btn => {
+    if(btn.dataset.id === "none"){
+      btn.classList.toggle("selected", state.voteNobody);
+      btn.querySelector("small").textContent = state.voteNobody ? "Selected · no imposter this round" : "No imposter this round";
+      return;
+    }
     const id = Number(btn.dataset.id);
+    const blocked = voteBlockedLabel(id);
     const selected = state.selectedVote.includes(id);
     btn.classList.toggle("selected", selected);
-    btn.querySelector("small").textContent = `${selected ? "Selected · " : ""}Player ${id + 1}`;
+    btn.querySelector("small").textContent = blocked || `${selected ? "Selected · " : ""}Player ${id + 1}`;
   });
-  $("lockVote").disabled = state.round.randomImposters
-    ? state.selectedVote.length < 1
-    : state.selectedVote.length !== state.round.actualImposterCount;
+  $("lockVote").disabled = !voteReady();
 }
 function buildVote(){
+  const r = state.round;
+  const second = r.votes.length >= 1;
+  const judge = judgeName();
+  $("voteKicker").textContent = second ? "Second vote" : "Vote";
+  $("voteSub").textContent = judge
+    ? `${judge} is the judge and decides alone. Pick, then lock the vote.`
+    : second
+      ? "One more try. The players shown innocent are out of the running."
+      : "Discuss first. Select everyone the group believes is an imposter, then lock the final vote.";
+
   const panel = $("voteGrid").parentElement;
   panel.querySelectorAll(".vote-selection-note").forEach(n => n.remove());
   const note = document.createElement("div");
@@ -440,67 +726,220 @@ function buildVote(){
   roster().forEach((name,i) => {
     const b = document.createElement("button");
     b.className = "vote-btn";
+    b.type = "button";
     b.dataset.id = i;
+    b.disabled = !!voteBlockedLabel(i);
     b.innerHTML = `${escapeHtml(name)}<small>Player ${i+1}</small>`;
     grid.appendChild(b);
   });
+  if(hasChaos("maybeNobody")){
+    const b = document.createElement("button");
+    b.className = "vote-btn nobody";
+    b.type = "button";
+    b.dataset.id = "none";
+    b.innerHTML = `No one<small>No imposter this round</small>`;
+    grid.appendChild(b);
+  }
   syncVoteUI();
 }
 $("voteGrid").addEventListener("click", e => {
   const btn = e.target.closest(".vote-btn");
-  if(!btn || !state.round) return;
-  const id = Number(btn.dataset.id);
-  const idx = state.selectedVote.indexOf(id);
-  if(idx >= 0){
-    state.selectedVote.splice(idx, 1);
+  if(!btn || btn.disabled || !state.round) return;
+  if(btn.dataset.id === "none"){
+    state.voteNobody = !state.voteNobody;
+    if(state.voteNobody) state.selectedVote = [];
   }else{
-    if(!state.round.randomImposters && state.selectedVote.length >= state.round.actualImposterCount){
-      toast(`Select exactly ${state.round.actualImposterCount}.`);
-      haptic(BUZZ.error);
-      return;
+    const id = Number(btn.dataset.id);
+    const idx = state.selectedVote.indexOf(id);
+    state.voteNobody = false;
+    if(idx >= 0){
+      state.selectedVote.splice(idx, 1);
+    }else{
+      if(!state.round.randomImposters && state.selectedVote.length >= state.round.voteSize){
+        toast(`Select exactly ${state.round.voteSize}.`);
+        haptic(BUZZ.error);
+        return;
+      }
+      state.selectedVote.push(id);
     }
-    state.selectedVote.push(id);
   }
   haptic(BUZZ.tap);
   syncVoteUI();
   persist();
 });
 
+/* Turn the locked vote into a verdict:
+   fool   the Fool was voted out: the Fool wins, round over
+   caught at least one imposter was picked
+   retry  a miss, and "Second vote" still has its extra vote
+   clear  "No one" picked, and there really was no imposter
+   empty  no imposter, but the group accused someone (and has no vote left)
+   missed the imposter(s) got away */
+function resolveVote(){
+  const r = state.round;
+  const picked = state.voteNobody ? [] : [...state.selectedVote];
+  r.votes.push(picked);
+  state.selectedVote = []; state.voteNobody = false;
+
+  state.caughtIds = picked.filter(i => r.imposterIds.has(i));
+  state.uncaughtIds = [...r.imposterIds].filter(i => !picked.includes(i));
+  state.caught = state.caughtIds.length > 0;
+  state.allCaught = state.caught && state.uncaughtIds.length === 0;
+
+  const noImposter = r.imposterIds.size === 0;
+  if(r.roles.fool != null && picked.includes(r.roles.fool)) state.verdict = "fool";
+  else if(state.caught) state.verdict = "caught";
+  else if(noImposter && !picked.length) state.verdict = "clear";
+  else if(hasChaos("secondVote") && r.votes.length === 1){
+    state.verdict = "retry";
+    r.cleared = [...picked];
+  }
+  else state.verdict = noImposter ? "empty" : "missed";
+}
+
 /* ---------------- verdict ---------------- */
 
+/* What a caught imposter may still try, per the active chaos rules. */
+function lastChanceText(subject){
+  const word = guessWordAllowed(), det = detectiveNamingAllowed();
+  const tries = hasChaos("twoGuesses") ? "two tries at the secret word" : "one guess at the secret word";
+  if(word && det) return `${subject} get one way out: ${tries}, or naming the detective.`;
+  if(word) return `${subject} get ${tries}.`;
+  if(det) return `${subject} get one way out: naming the detective.`;
+  return "No last guess this round.";
+}
+function setVerdictRole(kind, main, color, detail){
+  $("verdictRole").className = `role ${kind}`;
+  $("verdictRole").innerHTML = `<div class="role-name">Vote result</div>`
+    + `<div class="role-main" style="color:${color}">${escapeHtml(main)}</div>`
+    + `<div class="small" style="margin-top:6px">${escapeHtml(detail)}</div>`;
+}
 function renderVerdict(){
+  const r = state.round;
   const list = roster();
-  const caughtNames = state.caughtIds.map(i => list[i]);
-  const uncaughtNames = state.uncaughtIds.map(i => list[i]);
+  const names = ids => joinNames(ids.map(i => list[i]));
+  const lastVote = r.votes[r.votes.length - 1] || [];
+  const v = state.verdict;
+  /* When "Maybe nobody" is on, a miss must not reveal whether an imposter existed. */
+  const hideWhoWasThere = hasChaos("maybeNobody");
+  let icon, title, text, button;
 
-  $("verdictIcon").textContent = state.caught ? "✓" : "✕";
-  $("verdictTitle").textContent = state.caught
-    ? `${caughtNames.join(", ")} ${caughtNames.length>1?"were":"was"} caught.`
-    : "No imposter was caught.";
-  $("verdictText").textContent = state.caught
-    ? (state.allCaught
-        ? "Every imposter was found. They get one final chance to guess the secret word."
-        : `${uncaughtNames.join(", ")} ${uncaughtNames.length>1?"are":"is"} still hidden. The caught imposter(s) get a final guess.`)
-    : "Every selected player was innocent. The imposter side wins immediately.";
+  if(v === "fool"){
+    icon = "🃏";
+    title = `${list[r.roles.fool]} was the Fool.`;
+    text = "The group voted out the Fool, so the Fool wins the round.";
+    setVerdictRole("imposter", "Fooled", "var(--warn)", `Voted out: ${names(lastVote)}`);
+    button = "See the result";
+  }else if(v === "caught"){
+    const caughtNames = state.caughtIds.map(i => list[i]);
+    const uncaughtNames = state.uncaughtIds.map(i => list[i]);
+    icon = "✓";
+    title = `${joinNames(caughtNames)} ${caughtNames.length>1?"were":"was"} caught.`;
+    text = state.allCaught
+      ? `Every imposter was found. ${lastChanceText("They")}`
+      : `${joinNames(uncaughtNames)} ${uncaughtNames.length>1?"are":"is"} still hidden. ${lastChanceText("The caught imposter(s)")}`;
+    setVerdictRole("civilian", "Caught", "var(--good)", caughtNames.join(", "));
+    button = guessWordAllowed() || detectiveNamingAllowed()
+      ? "Give the caught imposter(s) their last chance"
+      : "See the result";
+  }else if(v === "retry"){
+    icon = "✕";
+    const who = r.judge != null ? "The judge gets" : "The group gets";
+    if(lastVote.length){
+      title = `${names(lastVote)} ${lastVote.length>1?"were":"was"} innocent.`;
+      text = `Second vote: ${who.toLowerCase()} one more try.`;
+      setVerdictRole("imposter", "Missed", "var(--danger)", `Shown innocent: ${names(lastVote)}`);
+    }else{
+      title = "Wrong call.";
+      text = `Someone is hiding. Second vote: ${who.toLowerCase()} one more try.`;
+      setVerdictRole("imposter", "Missed", "var(--danger)", "No one was accused.");
+    }
+    button = "Vote again";
+  }else if(!lastVote.length){
+    /* "No one" was the final pick: right ("clear") or wrong ("missed"). Keep the suspense. */
+    icon = "?";
+    title = "The group says: no imposter.";
+    text = "Was anyone hiding?";
+    setVerdictRole("civilian", "No one", "var(--text)", "Nobody was accused.");
+    button = "Reveal the result";
+  }else{
+    // "missed" or "empty": everyone picked was innocent
+    icon = "✕";
+    title = "No imposter was caught.";
+    text = hideWhoWasThere
+      ? "Every selected player was innocent."
+      : "Every selected player was innocent. The imposter side wins immediately.";
+    setVerdictRole("imposter", "Missed", "var(--danger)", "None of the selected players was an imposter.");
+    button = hideWhoWasThere ? "Reveal the result" : "Reveal the imposter(s)";
+  }
 
-  $("verdictRole").className = `role ${state.caught ? "civilian" : "imposter"}`;
-  $("verdictRole").innerHTML = state.caught
-    ? `<div class="role-name">Vote result</div><div class="role-main" style="color:var(--good)">Caught</div><div class="small" style="margin-top:6px">${escapeHtml(caughtNames.join(", "))}</div>`
-    : `<div class="role-name">Vote result</div><div class="role-main" style="color:var(--danger)">Missed</div><div class="small" style="margin-top:6px">None of the selected players was an imposter.</div>`;
-
-  $("revealSolution").textContent = state.caught
-    ? "Give the caught imposter(s) their guess"
-    : "Reveal the imposter(s)";
+  $("verdictIcon").textContent = icon;
+  $("verdictTitle").textContent = title;
+  $("verdictText").textContent = text;
+  $("revealSolution").textContent = button;
 }
 
 /* ---------------- guess ---------------- */
 
+/* A caught imposter steals the round EITHER by guessing the word OR by naming the
+   detective, never both. They may switch paths until they commit; a wrong first
+   guess under "Two guesses" commits them to the word. */
+function startLastChance(){
+  state.guessPath = guessWordAllowed() ? "word" : "detective";
+  state.guessesLeft = hasChaos("twoGuesses") ? 2 : 1;
+  state.pathLocked = false;
+  state.detectivePick = null;
+  $("guessInput").value = "";
+}
 function renderGuess(){
+  const r = state.round;
   const many = state.caughtIds.length > 1;
-  $("guessSub").textContent = state.round.mode === "undercover"
-    ? "You had a different word the whole time. Guess what everyone else had — get it right and you steal the round."
-    : "You were caught. One correct guess steals the round.";
+  const canWord = guessWordAllowed(), canDet = detectiveNamingAllowed();
+  if(state.guessPath === "word" && !canWord) state.guessPath = "detective";
+  if(state.guessPath === "detective" && !canDet) state.guessPath = "word";
+  if(!state.guessPath) state.guessPath = canWord ? "word" : "detective";
+  const onWord = state.guessPath === "word";
+
+  const choosing = canWord && canDet && !state.pathLocked;
+  $("guessChoice").classList.toggle("hide", !choosing);
+  $("choosePathWord").className = `btn ${onWord ? "primary" : "secondary"}`;
+  $("choosePathDetective").className = `btn ${onWord ? "secondary" : "primary"}`;
+  $("guessWordPanel").classList.toggle("hide", !onWord);
+  $("guessDetectivePanel").classList.toggle("hide", onWord);
+
+  $("guessTitle").textContent = onWord ? "Imposter, guess the word." : "Imposter, name the detective.";
+  if(choosing){
+    $("guessSub").textContent = "You were caught. Steal the round one way: guess the secret word, or name the detective. Only one of them.";
+  }else if(onWord){
+    $("guessSub").textContent = r.mode === "undercover"
+      ? "You had a different word the whole time. Guess what everyone else had — get it right and you steal the round."
+      : "You were caught. One correct guess steals the round.";
+  }else{
+    $("guessSub").textContent = "You were caught. Name the detective to steal the round. One try.";
+  }
+
   $("guessInput").placeholder = `${many ? "Caught imposters" : "Caught imposter"}: guess the secret word`;
+  const showTries = hasChaos("twoGuesses");
+  $("guessTries").textContent = `${state.guessesLeft} ${state.guessesLeft === 1 ? "try" : "tries"} left`;
+  $("guessTries").classList.toggle("hide", !showTries);
+
+  /* Detective candidates: everyone except the caught imposters and the judge
+     (the judge is never the detective). Uncaught imposters stay in the list so
+     it does not expose them. */
+  const list = roster();
+  $("detectiveGrid").innerHTML = list.map((name,i) => {
+    if(state.caughtIds.includes(i) || i === r.judge) return "";
+    const sel = state.detectivePick === i;
+    return `<button class="vote-btn${sel ? " selected" : ""}" type="button" data-id="${i}">${escapeHtml(name)}<small>${sel ? "Selected · " : ""}Player ${i+1}</small></button>`;
+  }).join("");
+  $("submitDetective").disabled = state.detectivePick == null;
+}
+function choosePath(path){
+  if(state.pathLocked || state.guessPath === path) return;
+  state.guessPath = path;
+  haptic(BUZZ.tap);
+  renderGuess();
+  persist();
 }
 
 /* ---------------- result ---------------- */
@@ -508,12 +947,19 @@ function renderGuess(){
 /* Three-way outcome. The old version called any wrong guess "the imposter side
    loses" even when an uncaught imposter was still scoring, which contradicted
    the scoreboard right below it. */
+/* reason: "missed" | "caught" | "fool" | "clear" | "empty" (see resolveVote). */
 function computeOutcome(guessCorrect, reason){
+  if(reason === "fool" || reason === "clear" || reason === "empty") return reason;
   if(reason === "missed" || guessCorrect) return "imposters";
   return state.uncaughtIds.length === 0 ? "crew" : "split";
 }
+/* Base: imposter win +3 per imposter, crew win +1 per crew member, split pays both.
+   Chaos roles: the Fool scores only when voted out (+3, nobody else scores); the
+   Sympathizer scores like an imposter who got away; the Detective gets +2
+   instead of +1. A correct "No one" gives everyone but the Fool +1. */
 function awardPoints(winner){
   const list = roster();
+  const roles = state.round.roles;
   const points = {};
   const add = (name, n) => {
     scores[name] = (scores[name] || 0) + n;
@@ -521,13 +967,19 @@ function awardPoints(winner){
   };
   list.forEach((name,i) => {
     const isImposter = state.round.imposterIds.has(i);
+    if(winner === "fool"){ if(i === roles.fool) add(name, 3); return; }
+    if(winner === "empty") return;
+    if(i === roles.fool) return;
+    if(winner === "clear"){ add(name, 1); return; }
+    if(i === roles.sympathizer){ if(winner === "imposters" || winner === "split") add(name, 3); return; }
+    const crewPoints = i === roles.detective ? 2 : 1;
     if(winner === "imposters"){
       if(isImposter) add(name, 3);
     }else if(winner === "crew"){
-      if(!isImposter) add(name, 1);
+      if(!isImposter) add(name, crewPoints);
     }else{ // split: the crew caught someone, but at least one imposter survived
       if(isImposter){ if(state.uncaughtIds.includes(i)) add(name, 3); }
-      else add(name, 1);
+      else add(name, crewPoints);
     }
   });
   return points;
@@ -536,48 +988,84 @@ function awardPoints(winner){
 const RESULT_COPY = {
   imposters:{ icon:"🕵️", kicker:"Imposters win", title:"The imposter side takes it." },
   crew:     { icon:"✓",  kicker:"Crew wins",     title:"The crew takes it." },
-  split:    { icon:"⚖️", kicker:"Split round",   title:"Nobody takes it cleanly." }
+  split:    { icon:"⚖️", kicker:"Split round",   title:"Nobody takes it cleanly." },
+  fool:     { icon:"🃏", kicker:"Fool wins",     title:"The Fool fooled everyone." },
+  clear:    { icon:"✓",  kicker:"Crew wins",     title:"There was no imposter." },
+  empty:    { icon:"✕",  kicker:"No winner",     title:"There was no imposter." }
 };
 function resultBody(){
   const list = roster();
-  const { winner, guessCorrect, reason } = state.outcome;
+  const r = state.round;
+  const { winner, guessCorrect, reason, via } = state.outcome;
   const uncaught = state.uncaughtIds.map(i => list[i]);
   const caught = state.caughtIds.map(i => list[i]);
+  const lastVote = (r.votes || [])[(r.votes || []).length - 1] || [];
+  const failed = via === "detective" ? "named the wrong detective"
+    : guessWordAllowed() ? "the guess was wrong"
+    : "there was no last guess";
+  if(winner === "fool"){
+    return `${list[r.roles.fool]} was the Fool and got voted out. Only the Fool scores this round.`;
+  }
+  if(winner === "clear"){
+    return `There was no imposter this round, and the group called it. Everyone scores${r.roles.fool != null ? " except the Fool" : ""}.`;
+  }
+  if(winner === "empty"){
+    return "There was no imposter this round, but the group accused an innocent player. Nobody scores.";
+  }
   if(winner === "imposters"){
-    return guessCorrect
-      ? "Caught — but the secret word was guessed correctly. Every imposter takes the round."
+    if(guessCorrect && via === "detective"){
+      return `Caught — but the imposter named the detective, ${list[r.roles.detective]}. Every imposter takes the round.`;
+    }
+    if(guessCorrect) return "Caught — but the secret word was guessed correctly. Every imposter takes the round.";
+    return reason === "missed" && !lastVote.length
+      ? "The group said there was no imposter, but there was. Every imposter takes the round."
       : "The group only picked innocent players, so every imposter takes the round.";
   }
   if(winner === "crew"){
     return reason === "caught"
-      ? "Every imposter was caught and the final guess was wrong. Clean win for the crew."
+      ? `Every imposter was caught and ${failed}. Clean win for the crew.`
       : "The crew takes the round.";
   }
-  return `The crew caught ${caught.join(", ")} and the guess was wrong, but ${uncaught.join(", ")} `
+  return `The crew caught ${caught.join(", ")} and ${failed}, but ${uncaught.join(", ")} `
        + `${uncaught.length>1?"were":"was"} never found. The crew scores, and so ${uncaught.length>1?"do":"does"} `
        + `${uncaught.length>1?"the imposters who got away":"the imposter who got away"}.`;
 }
 function renderResult(){
   const list = roster();
+  const r = state.round;
   const { winner } = state.outcome;
-  const copy = RESULT_COPY[winner];
+  const copy = RESULT_COPY[winner] || RESULT_COPY.crew;
 
   $("resultIcon").textContent = copy.icon;
   $("resultKicker").textContent = copy.kicker;
   $("resultTitle").textContent = copy.title;
   $("resultText").textContent = resultBody();
-  $("resultWord").textContent = state.round.word;
-  $("resultImposter").textContent = [...state.round.imposterIds].map(i => list[i]).join(", ");
+  $("resultWord").textContent = r.word;
+  $("resultImposter").textContent = r.imposterIds.size
+    ? [...r.imposterIds].map(i => list[i]).join(", ")
+    : "Nobody";
 
-  const many = state.round.imposterIds.size > 1;
+  const many = r.imposterIds.size > 1;
   let given = "";
-  if(state.round.revealGivenInfo){
-    if(state.round.mode === "classic") given = `Hint shown to the imposter${many?"s":""}: ${state.round.hint}`;
-    else if(state.round.mode === "undercover") given = `Decoy word given to the imposter${many?"s":""}: ${state.round.decoy}`;
+  if(r.revealGivenInfo && r.imposterIds.size){
+    if(r.mode === "classic"){
+      given = `Hint shown to the imposter${many?"s":""}: ${r.hint}`;
+      if(hasChaos("firstLetter")) given += `, plus the first letter ${firstLetterOf(r.word)}`;
+    }
+    else if(r.mode === "undercover") given = `Decoy word given to the imposter${many?"s":""}: ${r.decoy}`;
     else given = `Blank mode — the imposter${many?"s were":" was"} given nothing.`;
   }
-  let extra = state.round.chaos ? `Chaos rule: ${state.round.chaos.name}.` : "";
+  const chaosNames = activeChaos().map(id => CHAOS_BY_ID[id].name);
+  const extra = chaosNames.length ? `Chaos: ${chaosNames.join(", ")}.` : "";
   $("resultHint").textContent = [given, extra].filter(Boolean).join(" · ");
+
+  const roleBits = [];
+  if(r.judge != null) roleBits.push(`Judge: ${list[r.judge]}`);
+  if(r.roles.detective != null) roleBits.push(`Detective: ${list[r.roles.detective]}`);
+  if(r.roles.sympathizer != null) roleBits.push(`Sympathizer: ${list[r.roles.sympathizer]}`);
+  if(r.roles.fool != null) roleBits.push(`Fool: ${list[r.roles.fool]}`);
+  $("resultRoles").textContent = roleBits.join(" · ");
+  $("resultRoles").classList.toggle("hide", !roleBits.length);
 
   const points = state.points || {};
   const sorted = [...list].sort((a,b) => (scores[b]||0) - (scores[a]||0));
@@ -585,13 +1073,15 @@ function renderResult(){
     `<div class="score-row"><div>${escapeHtml(n)} ${points[n] ? `<span class="small">(+${points[n]})</span>` : ""}</div><b>${scores[n]||0}</b></div>`
   ).join("");
 }
-function finishRound(guessCorrect, reason){
+/* via: "word" | "detective" | null — how a caught imposter tried to steal the round. */
+function finishRound(guessCorrect, reason, via = null){
   const winner = computeOutcome(guessCorrect, reason);
-  state.outcome = {winner, guessCorrect, reason};
+  state.outcome = {winner, guessCorrect, reason, via};
   state.points = awardPoints(winner);
   save();
-  sound(winner === "crew" ? "win" : "reveal");
-  haptic(winner === "crew" ? BUZZ.win : BUZZ.reveal);
+  const crewWon = winner === "crew" || winner === "clear";
+  sound(crewWon ? "win" : "reveal");
+  haptic(crewWon ? BUZZ.win : BUZZ.reveal);
   renderResult();
   showScreen("result");
 }
@@ -628,10 +1118,16 @@ function persist(){
       round: {...state.round, imposterIds:[...state.round.imposterIds]},
       revealIndex: state.revealIndex,
       selectedVote: state.selectedVote,
+      voteNobody: state.voteNobody,
       caughtIds: state.caughtIds,
       uncaughtIds: state.uncaughtIds,
       caught: state.caught,
       allCaught: state.allCaught,
+      verdict: state.verdict,
+      guessPath: state.guessPath,
+      guessesLeft: state.guessesLeft,
+      pathLocked: state.pathLocked,
+      detectivePick: state.detectivePick,
       outcome: state.outcome,
       points: state.points,
       timerEndAt: state.timerEndAt,
@@ -655,13 +1151,32 @@ function restoreRound(){
   const r = snap.round;
   if(!Array.isArray(r.roster) || r.roster.length < 3 || !Array.isArray(r.imposterIds)) return false;
 
-  state.round = {...r, imposterIds:new Set(r.imposterIds)};
+  /* Rounds saved before multi-rule chaos had a single chaos object, no roles and
+     actualImposterCount instead of voteSize: normalize them so they still play. */
+  const idx = x => Number.isInteger(x) ? x : null;
+  const savedRoles = r.roles && typeof r.roles === "object" ? r.roles : {};
+  state.round = {
+    ...r,
+    imposterIds: new Set(r.imposterIds),
+    voteSize: Number(r.voteSize ?? r.actualImposterCount) || 1,
+    chaos: Array.isArray(r.chaos) ? r.chaos.filter(id => CHAOS_BY_ID[id]) : [],
+    roles: {sympathizer:idx(savedRoles.sympathizer), fool:idx(savedRoles.fool), detective:idx(savedRoles.detective)},
+    judge: idx(r.judge),
+    votes: Array.isArray(r.votes) ? r.votes : [],
+    cleared: Array.isArray(r.cleared) ? r.cleared : []
+  };
   state.revealIndex = Math.min(Number(snap.revealIndex) || 0, r.roster.length - 1);
   state.selectedVote = Array.isArray(snap.selectedVote) ? snap.selectedVote : [];
+  state.voteNobody = !!snap.voteNobody;
   state.caughtIds = Array.isArray(snap.caughtIds) ? snap.caughtIds : [];
   state.uncaughtIds = Array.isArray(snap.uncaughtIds) ? snap.uncaughtIds : [];
   state.caught = !!snap.caught;
   state.allCaught = !!snap.allCaught;
+  state.verdict = typeof snap.verdict === "string" ? snap.verdict : (state.caught ? "caught" : "missed");
+  state.guessPath = snap.guessPath === "word" || snap.guessPath === "detective" ? snap.guessPath : null;
+  state.guessesLeft = Number(snap.guessesLeft) || (hasChaos("twoGuesses") ? 2 : 1);
+  state.pathLocked = !!snap.pathLocked;
+  state.detectivePick = idx(snap.detectivePick);
   state.outcome = snap.outcome || null;
   state.points = snap.points || null;
   state.timerEndAt = snap.timerEndAt ?? null;
@@ -701,6 +1216,8 @@ $("addPlayer").addEventListener("click", () => {
 });
 $("playerInput").addEventListener("keydown", e => { if(e.key === "Enter") $("addPlayer").click(); });
 $("clearPlayers").addEventListener("click", () => { players = []; save(); renderPlayers(); haptic(BUZZ.tap); });
+$("resetScoresSetup").addEventListener("click", resetScores);
+$("resetScoresResult").addEventListener("click", resetScores);
 
 $("toggleCustom").addEventListener("click", () => $("customForm").classList.toggle("hide"));
 $("cancelCustom").addEventListener("click", () => $("customForm").classList.add("hide"));
@@ -719,6 +1236,7 @@ $("saveCustom").addEventListener("click", () => {
 
 SETTING_IDS.concat(TOGGLE_IDS).forEach(id => $(id).addEventListener("change", () => {
   if(id === "imposterMode") applyModeUI();
+  if(id === "chaosMode" || id === "chaosRandom" || id === "imposterCount") renderChaosSetup();
   saveSettings();
 }));
 
@@ -759,35 +1277,40 @@ $("pauseTimer").addEventListener("click", () => {
 });
 $("finishDiscussion").addEventListener("click", () => {
   stopTimer();
-  state.selectedVote = [];
+  state.selectedVote = []; state.voteNobody = false;
   buildVote();
   haptic(BUZZ.tap);
   showScreen("vote");
 });
 
 $("lockVote").addEventListener("click", () => {
-  if(!state.selectedVote.length) return;
-  if(!state.round.randomImposters && state.selectedVote.length !== state.round.actualImposterCount){
-    toast(`Select exactly ${state.round.actualImposterCount}.`);
+  if(!state.round) return;
+  if(!voteReady()){
+    if(!state.round.randomImposters) toast(`Select exactly ${state.round.voteSize}.`);
     haptic(BUZZ.error);
     return;
   }
-  state.round.vote = [...state.selectedVote];
-  state.caughtIds = state.round.vote.filter(i => state.round.imposterIds.has(i));
-  state.uncaughtIds = [...state.round.imposterIds].filter(i => !state.round.vote.includes(i));
-  state.caught = state.caughtIds.length > 0;
-  state.allCaught = state.uncaughtIds.length === 0;
+  resolveVote();
   sound("reveal"); haptic(BUZZ.reveal);
   renderVerdict();
   showScreen("verdict");
 });
 
 $("revealSolution").addEventListener("click", () => {
-  if(state.caught){
+  const v = state.verdict;
+  if(v === "retry"){
     sound("pass"); haptic(BUZZ.tap);
-    $("guessInput").value = "";
+    state.selectedVote = []; state.voteNobody = false;
+    buildVote();
+    showScreen("vote");
+  }else if(v === "caught"){
+    if(!guessWordAllowed() && !detectiveNamingAllowed()){ finishRound(false, "caught"); return; }
+    sound("pass"); haptic(BUZZ.tap);
+    startLastChance();
     renderGuess();
     showScreen("guess");
+  }else if(v === "fool" || v === "clear" || v === "empty"){
+    finishRound(false, v);
   }else{
     finishRound(false, "missed");
   }
@@ -795,10 +1318,35 @@ $("revealSolution").addEventListener("click", () => {
 $("submitGuess").addEventListener("click", () => {
   const guess = $("guessInput").value.trim();
   if(!guess){ toast("Enter a guess first."); haptic(BUZZ.error); return; }
-  const correct = guess.localeCompare(state.round.word, undefined, {sensitivity:"accent"}) === 0;
-  finishRound(correct, "caught");
+  if(isCorrectGuess(guess, state.round)){ finishRound(true, "caught", "word"); return; }
+  state.guessesLeft--;
+  if(state.guessesLeft > 0){
+    state.pathLocked = true;     // a word attempt was made: no switching to the detective now
+    $("guessInput").value = "";
+    toast(`Wrong. ${state.guessesLeft} more ${state.guessesLeft === 1 ? "try" : "tries"}.`);
+    haptic(BUZZ.error);
+    renderGuess();
+    persist();
+    return;
+  }
+  finishRound(false, "caught", "word");
 });
 $("guessInput").addEventListener("keydown", e => { if(e.key === "Enter") $("submitGuess").click(); });
+$("choosePathWord").addEventListener("click", () => choosePath("word"));
+$("choosePathDetective").addEventListener("click", () => choosePath("detective"));
+$("detectiveGrid").addEventListener("click", e => {
+  const btn = e.target.closest(".vote-btn");
+  if(!btn || !state.round) return;
+  const id = Number(btn.dataset.id);
+  state.detectivePick = state.detectivePick === id ? null : id;
+  haptic(BUZZ.tap);
+  renderGuess();
+  persist();
+});
+$("submitDetective").addEventListener("click", () => {
+  if(state.detectivePick == null) return;
+  finishRound(state.detectivePick === state.round.roles.detective, "caught", "detective");
+});
 
 $("newRound").addEventListener("click", startGame);
 $("backSetup").addEventListener("click", () => { clearRound(); showScreen("setup"); });
@@ -815,6 +1363,7 @@ window.addEventListener("beforeunload", stopTimer);
 
 /* ---------------- boot ---------------- */
 
+buildChaosRuleList();   // before loadSettings, which restores the ticks
 populateCategories();
 loadSettings();
 applyModeUI();

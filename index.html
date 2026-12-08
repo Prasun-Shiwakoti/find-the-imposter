@@ -30,7 +30,10 @@
           <h3>Players</h3>
           <div class="small">3–20 players</div>
         </div>
-        <button id="clearPlayers" class="btn ghost" type="button">Clear</button>
+        <div class="row" style="gap:8px">
+          <button id="resetScoresSetup" class="btn ghost" type="button" style="white-space:nowrap">Reset scores</button>
+          <button id="clearPlayers" class="btn ghost" type="button">Clear</button>
+        </div>
       </div>
       <div id="playerList" class="player-list"></div>
       <div class="add-row">
@@ -86,7 +89,15 @@
 
       <div class="check">
         <input id="chaosMode" type="checkbox">
-        <span><b>Chaos mode.</b> Each round gets a random rule that everyone must follow while giving clues.</span>
+        <span id="chaosLabel"><b>Chaos mode.</b> Adds twist rules to each round. Some help the imposter, some help the crew.</span>
+      </div>
+      <div id="chaosSetup" class="chaos-setup hide">
+        <div class="check" style="margin-top:0">
+          <input id="chaosRandom" type="checkbox" checked>
+          <span><b>Random pick.</b> Each round draws 1 to 3 of the ticked rules. Turn off to play every ticked rule.</span>
+        </div>
+        <div id="chaosRuleList"></div>
+        <p id="chaosNote" class="chaos-note hide"></p>
       </div>
       <div class="check">
         <input id="randomStart" type="checkbox" checked>
@@ -157,6 +168,7 @@
             <div id="frontSecret" class="secret">WORD</div>
             <div id="frontHint" class="hint"></div>
             <div id="frontPartners" class="hint hide"></div>
+            <div id="frontRole" class="role-line hide"></div>
             <div class="card-instruction" style="color:#4f5661">Memorize it. Tap the card again to hide it.</div>
           </div>
         </div>
@@ -182,9 +194,8 @@
         <div id="startingPlayer" style="font-size:20px;font-weight:850;margin-top:4px">Player</div>
       </div>
       <div id="briefChaos" class="chaos-card hide">
-        <div class="chaos-label">Chaos rule</div>
-        <div id="briefChaosName" class="chaos-name">Rule</div>
-        <div id="briefChaosRule" class="chaos-rule">Description</div>
+        <div class="chaos-label">Chaos rules</div>
+        <div id="briefChaosList"></div>
       </div>
       <div class="action-bar" style="position:static;width:100%">
         <button id="startDiscussion" class="btn primary full" type="button">Start discussion</button>
@@ -198,15 +209,14 @@
       <div class="row space">
         <div>
           <h2>Listen carefully.</h2>
-          <p class="subtitle">One word per player. Keep clues useful, but do not say the secret word.</p>
+          <p id="discussionSub" class="subtitle">One word per player. Keep clues useful, but do not say the secret word.</p>
         </div>
         <div id="timer" class="timer">∞</div>
       </div>
     </div>
     <div id="discussChaos" class="chaos-card hide" style="margin-top:0">
-      <div class="chaos-label">Chaos rule</div>
-      <div id="discussChaosName" class="chaos-name">Rule</div>
-      <div id="discussChaosRule" class="chaos-rule">Description</div>
+      <div class="chaos-label">Chaos rules</div>
+      <div id="discussChaosList"></div>
     </div>
     <div class="panel">
       <div class="row space">
@@ -224,9 +234,9 @@
 
   <section id="vote" class="screen">
     <div class="hero">
-      <div class="kicker">Vote</div>
+      <div id="voteKicker" class="kicker">Vote</div>
       <h2>Who is the imposter?</h2>
-      <p class="subtitle">Discuss first. Select everyone the group believes is an imposter, then lock the final vote.</p>
+      <p id="voteSub" class="subtitle">Discuss first. Select everyone the group believes is an imposter, then lock the final vote.</p>
     </div>
     <div class="panel">
       <div id="voteGrid" class="vote-grid"></div>
@@ -252,14 +262,26 @@
   <section id="guess" class="screen">
     <div class="hero">
       <div class="kicker">Last chance</div>
-      <h2>Imposter, guess the word.</h2>
+      <h2 id="guessTitle">Imposter, guess the word.</h2>
       <p id="guessSub" class="subtitle">You were caught. One correct guess steals the round.</p>
     </div>
-    <div class="panel">
+    <div id="guessChoice" class="row guess-choice hide">
+      <button id="choosePathWord" class="btn secondary" type="button">Guess the word</button>
+      <button id="choosePathDetective" class="btn secondary" type="button">Name the detective</button>
+    </div>
+    <div id="guessWordPanel" class="panel">
       <label for="guessInput">Secret word</label>
       <input id="guessInput" placeholder="Type your guess" maxlength="40" autocomplete="off">
+      <div id="guessTries" class="small hide" style="margin-top:8px"></div>
       <div class="action-bar" style="position:static">
         <button id="submitGuess" class="btn primary full" type="button">Submit guess</button>
+      </div>
+    </div>
+    <div id="guessDetectivePanel" class="panel hide">
+      <div class="vote-selection-note">Pick the player you think is the detective. One try.</div>
+      <div id="detectiveGrid" class="vote-grid"></div>
+      <div class="action-bar" style="position:static">
+        <button id="submitDetective" class="btn primary full" type="button" disabled>Name the detective</button>
       </div>
     </div>
   </section>
@@ -277,9 +299,16 @@
         <div class="small">Imposter(s)</div>
         <div id="resultImposter" style="font-size:20px;font-weight:850;margin-top:3px">Player</div>
         <div id="resultHint" class="small" style="margin-top:6px"></div>
+        <div id="resultRoles" class="small hide" style="margin-top:6px"></div>
       </div>
       <div class="panel full">
-        <div class="row space"><h3 style="margin:0">Scores</h3><span class="small">This session</span></div>
+        <div class="row space">
+          <h3 style="margin:0">Scores</h3>
+          <div class="row" style="gap:8px">
+            <span class="small">This session</span>
+            <button id="resetScoresResult" class="btn ghost" type="button" style="padding:6px 11px;font-size:11px">Reset</button>
+          </div>
+        </div>
         <div id="scoreTable" class="score-table"></div>
       </div>
       <div class="action-bar" style="position:static;width:100%;flex-wrap:wrap">
