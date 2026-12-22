@@ -513,41 +513,35 @@ function prepareReveal(){
   $("revealSub").textContent = `Player ${i+1} of ${list.length} — hand the phone to ${name}.`;
   $("backPlayer").textContent = name.toUpperCase();
 
+  /* Every card has the same shape: a role, then a word (or a hint). Reading one
+     takes about as long whoever holds it, so reading time gives nothing away. */
+  const roles = state.round.roles;
+  const extras = [];
+  let role = "Crewmate", label = "Word", main = state.round.word;
+
   if(isImposter && mode === "undercover"){
     /* Looks exactly like a normal card. That is the whole point. */
-    $("frontEyebrow").textContent = "Your secret word";
-    $("frontSecret").textContent = state.round.decoy;
-    $("frontHint").textContent = "";
-  }else if(isImposter && mode === "blank"){
-    $("frontEyebrow").textContent = "You are the imposter";
-    $("frontSecret").textContent = "IMPOSTER";
-    $("frontHint").textContent = "No hint. Listen hard and bluff.";
+    main = state.round.decoy;
   }else if(isImposter){
-    $("frontEyebrow").textContent = "You are the imposter";
-    $("frontSecret").textContent = "IMPOSTER";
-    $("frontHint").textContent = `Hint: ${state.round.hint}`;
-  }else{
-    $("frontEyebrow").textContent = "Your secret word";
-    $("frontSecret").textContent = state.round.word;
-    $("frontHint").textContent = "";
+    role = "Imposter";
+    label = "Hint";
+    main = mode === "blank" ? "None" : state.round.hint;
+    const partners = [...state.round.imposterIds].filter(id => id !== i).map(id => list[id]);
+    if(state.round.impostersKnowEachOther && partners.length) extras.push(`Partner${partners.length>1?"s":""}: ${joinNames(partners)}`);
+    if(mode === "classic" && hasChaos("firstLetter")) extras.push(`First letter: ${firstLetterOf(state.round.word)}`);
+  }else if(i === roles.fool){
+    role = "Fool";
+  }else if(i === roles.detective || i === roles.sympathizer){
+    role = i === roles.detective ? "Detective" : "Sympathizer";
+    const imps = imposterNames();
+    extras.push(`Imposter${imps.length>1?"s":""}: ${joinNames(imps)}`);
   }
 
-  const partners = [...state.round.imposterIds].filter(id => id !== i).map(id => list[id]);
-  const showPartners = isImposter && mode !== "undercover" && state.round.impostersKnowEachOther && partners.length;
-  $("frontPartners").textContent = showPartners ? `Other imposter${partners.length>1?"s":""}: ${partners.join(", ")}` : "";
-  $("frontPartners").classList.toggle("hide", !showPartners);
-
-  /* Chaos extras: the imposter's first letter, or a crew member's secret role. */
-  const roles = state.round.roles;
-  const imps = imposterNames();
-  const whoIs = imps.length > 1 ? `The imposters are ${joinNames(imps)}.` : `The imposter is ${imps[0]}.`;
-  let extra = "";
-  if(isImposter && mode === "classic" && hasChaos("firstLetter")) extra = `First letter: ${firstLetterOf(state.round.word)}`;
-  else if(i === roles.sympathizer) extra = `You are the Sympathizer. ${whoIs} You win only if the imposter side wins.`;
-  else if(i === roles.detective)   extra = `You are the Detective. ${whoIs} Steer the vote quietly: a caught imposter can win by naming you.`;
-  else if(i === roles.fool)        extra = "You are the Fool. You win only if the group votes you out.";
-  $("frontRole").textContent = extra;
-  $("frontRole").classList.toggle("hide", !extra);
+  $("frontRole").textContent = role;
+  $("frontLabel").textContent = label;
+  $("frontSecret").textContent = main;
+  $("frontExtra").textContent = extras.join("\n");
+  $("frontExtra").classList.toggle("hide", !extras.length);
 
   $("secretCard").classList.remove("flipped");
   state.flipped = false;
@@ -561,8 +555,21 @@ function prepareReveal(){
   $("revealProgress").style.width = `${(i / list.length) * 100}%`;
   persist();
 }
+/* Shrink the role and word until they fit the card, instead of breaking mid-word. */
+function fitCard(){
+  const face = $("frontSecret").parentElement;
+  const shrink = (el, tooBig) => {
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while(size > 14 && tooBig()){ size -= 1; el.style.fontSize = `${size}px`; }
+  };
+  const els = [$("frontRole"), $("frontSecret")];
+  els.forEach(el => { el.style.fontSize = ""; });
+  els.forEach(el => shrink(el, () => el.scrollWidth > el.clientWidth + 1));
+  shrink($("frontSecret"), () => face.scrollHeight > face.clientHeight + 1);
+}
 function flipCard(){
   if(state.flipped) return;
+  fitCard();
   state.flipped = true;
   $("secretCard").classList.add("flipped");
   $("flipDot").classList.add("on");
