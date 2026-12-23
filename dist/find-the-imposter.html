@@ -51,6 +51,9 @@ textarea{min-height:100px;resize:vertical}
 .player{display:flex;align-items:center;gap:10px;background:#0f1218;border:1px solid var(--line);border-radius:14px;padding:10px 11px}
 .player-index{width:28px;height:28px;border-radius:9px;background:var(--panel2);display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--muted)}
 .player-name{flex:1;font-weight:700}
+.drag-handle{width:32px;height:34px;margin:0 -4px 0 -6px;border:0;background:none;color:var(--muted);display:grid;place-items:center;cursor:grab;touch-action:none;-webkit-touch-callout:none;flex:0 0 auto}
+.player.lifted{position:relative;z-index:5;border-color:#dce2ea;background:#1c212b;box-shadow:0 12px 28px rgba(0,0,0,.45)}
+body.dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .icon-btn{width:34px;height:34px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px}
 .add-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -78,9 +81,16 @@ textarea{min-height:100px;resize:vertical}
 .face.back{background:linear-gradient(145deg,#1a1e28,#0f1218)}
 .face.front{transform:rotateY(180deg);background:linear-gradient(145deg,#f4f6f9,#cfd6e0);color:#0a0d12}
 .face .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:900;opacity:.6;margin-bottom:10px}
-.face .secret{font-size:clamp(38px,10vw,64px);font-weight:900;letter-spacing:-.05em;line-height:1}
-.face .hint{font-size:16px;margin-top:14px;font-weight:750}
+.face .secret{font-weight:900;letter-spacing:-.05em;line-height:1}
 .face.back .secret{font-size:30px}
+/* Card front: a big role, then a smaller word or hint. Same layout for every role. */
+.face.front{text-align:center}
+.face.front .eyebrow{margin-bottom:4px}
+.face .card-role,.face .card-word{max-width:100%;overflow-wrap:normal}
+.face .card-role{font-size:clamp(38px,10vw,64px);font-weight:900;letter-spacing:-.05em;line-height:1.05}
+.face .card-word{font-size:28px;font-weight:850;letter-spacing:-.02em;line-height:1.15}
+.face .role-sep{width:46px;height:2px;background:rgba(10,13,18,.18);margin:18px 0;flex:0 0 auto}
+.face .extra{font-size:15px;line-height:1.4;font-weight:700;margin-top:12px;white-space:pre-line}
 .card-instruction{margin-top:16px;color:var(--muted);font-size:13px;line-height:1.45}
 .flip-state{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--line);padding:7px 10px;border-radius:999px;font-size:11px;color:var(--muted);margin-top:12px}
 .dot{width:7px;height:7px;border-radius:50%;background:#5f6878}
@@ -127,9 +137,10 @@ textarea{min-height:100px;resize:vertical}
   #reveal .hero .kicker{margin-bottom:5px}
   #reveal .hero .subtitle{font-size:12.5px;line-height:1.4}
   .face{padding:20px;border-radius:22px}
-  .face .secret{font-size:clamp(30px,8.5vw,50px)}
+  .face .card-role{font-size:clamp(30px,8.5vw,50px)}
   .face.back .secret{font-size:25px}
-  .face .hint{font-size:14px;margin-top:10px}
+  .face .role-sep{margin:10px 0}
+  .face .extra{margin-top:8px}
   .card-instruction{margin-top:10px;font-size:12px}
   .card-zone{margin:10px auto 8px}
   .flip-state{margin-top:8px}
@@ -137,15 +148,19 @@ textarea{min-height:100px;resize:vertical}
 @media(max-height:600px){
   #reveal .hero .subtitle{display:none}
   .secret-card{min-height:170px}
-  .face .secret{font-size:clamp(26px,8vw,42px)}
   #passNote{display:none}
+  .face.front{padding:10px 16px}
+  .face.front .card-instruction{display:none}
+  .face .card-role{font-size:clamp(26px,8vw,42px)}
+  .face .card-word{font-size:21px}
+  .face .role-sep{margin:6px 0}
+  .face .extra{font-size:13px;margin-top:4px}
 }
 
 /* ---------- Chaos mode ---------- */
 .chaos-card{background:linear-gradient(140deg,rgba(255,209,102,.12),rgba(255,107,107,.09));border:1px solid rgba(255,209,102,.3);border-radius:20px;padding:15px 16px;margin-top:14px;width:100%;text-align:left}
-.chaos-label{font-size:10px;letter-spacing:.16em;text-transform:uppercase;font-weight:900;color:var(--warn);margin-bottom:7px}
 .chaos-name{font-size:19px;font-weight:900;letter-spacing:-.02em;color:#ffe6a8}
-.chaos-rule{font-size:13px;line-height:1.5;color:#d8cfae;margin-top:5px}
+.chaos-rule{font-size:15px;line-height:1.5;color:#d8cfae;margin-top:5px}
 .chaos-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,209,102,.3);background:rgba(255,209,102,.08);color:var(--warn);padding:5px 10px;border-radius:999px;font-size:11px;font-weight:800}
 .chaos-item + .chaos-item{margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,209,102,.18)}
 
@@ -160,8 +175,6 @@ textarea{min-height:100px;resize:vertical}
 .chaos-note{background:rgba(255,209,102,.08);border:1px solid rgba(255,209,102,.2);color:#e8d79b;border-radius:12px;padding:9px 11px;font-size:12px;line-height:1.45;margin:10px 0 0}
 .chaos-note.error{background:rgba(255,107,107,.1);border-color:rgba(255,107,107,.28);color:#ffb3b3}
 
-/* Secret role line on the reveal card */
-.face .role-line{font-size:13px;line-height:1.4;font-weight:700;margin-top:12px;max-width:320px;text-align:center}
 
 /* Vote: cleared / judge buttons and the "No one" option */
 .vote-btn:disabled{opacity:.4;cursor:not-allowed}
@@ -170,6 +183,18 @@ textarea{min-height:100px;resize:vertical}
 /* Guess: pick a path (word or detective) */
 .guess-choice{margin-top:14px;align-items:stretch}
 .guess-choice .btn{flex:1}
+
+/* Result: who was who and what the imposter was given */
+.result-details{margin:16px 0 0;text-align:left}
+.result-details>div{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 0;border-top:1px solid var(--line)}
+.result-details dt{font-size:15px;color:#c3c9d4;flex:0 0 auto}
+.result-details dd{margin:0;font-size:18px;font-weight:850;letter-spacing:-.01em;text-align:right;overflow-wrap:anywhere;min-width:0}
+.result-chaos{border-top:1px solid var(--line);margin-top:0;padding-top:13px;text-align:left}
+.result-details.hide + .result-chaos{margin-top:16px}
+.result-chaos-label{font-size:15px;color:#c3c9d4;margin-bottom:9px}
+.result-chaos-list{display:flex;flex-wrap:wrap;gap:8px}
+.result-chaos-list span{border:1px solid rgba(255,209,102,.3);background:rgba(255,209,102,.08);color:#ffe6a8;padding:7px 12px;border-radius:999px;font-size:14px;font-weight:800}
+#scoreTable{text-align:left}
 
 /* ---------- Undercover / result extras ---------- */
 .result-note{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
@@ -317,6 +342,20 @@ textarea{min-height:100px;resize:vertical}
     </div>
   </section>
 
+  <section id="rules" class="screen">
+    <div class="hero">
+      <div class="kicker">Chaos round</div>
+      <h2 id="rulesTitle">This round's rules.</h2>
+      <p class="subtitle">Read them out loud before anyone sees a card. They are not shown again during the round.</p>
+    </div>
+    <div class="chaos-card">
+      <div id="rulesList"></div>
+    </div>
+    <div class="action-bar">
+      <button id="startReveal" class="btn primary full" type="button">Everyone knows the rules</button>
+    </div>
+  </section>
+
   <section id="reveal" class="screen">
     <div class="hero">
       <div class="kicker">Private reveal</div>
@@ -334,11 +373,12 @@ textarea{min-height:100px;resize:vertical}
             <div class="card-instruction">Tap once to reveal your role.</div>
           </div>
           <div class="face front">
-            <div id="frontEyebrow" class="eyebrow">Your word</div>
-            <div id="frontSecret" class="secret">WORD</div>
-            <div id="frontHint" class="hint"></div>
-            <div id="frontPartners" class="hint hide"></div>
-            <div id="frontRole" class="role-line hide"></div>
+            <div class="eyebrow">Role</div>
+            <div id="frontRole" class="card-role">Crewmate</div>
+            <div class="role-sep"></div>
+            <div id="frontLabel" class="eyebrow">Word</div>
+            <div id="frontSecret" class="card-word">WORD</div>
+            <div id="frontExtra" class="extra hide"></div>
             <div class="card-instruction" style="color:#4f5661">Memorize it. Tap the card again to hide it.</div>
           </div>
         </div>
@@ -363,10 +403,6 @@ textarea{min-height:100px;resize:vertical}
         <div class="small">Suggested starting player</div>
         <div id="startingPlayer" style="font-size:20px;font-weight:850;margin-top:4px">Player</div>
       </div>
-      <div id="briefChaos" class="chaos-card hide">
-        <div class="chaos-label">Chaos rules</div>
-        <div id="briefChaosList"></div>
-      </div>
       <div class="action-bar" style="position:static;width:100%">
         <button id="startDiscussion" class="btn primary full" type="button">Start discussion</button>
       </div>
@@ -383,10 +419,6 @@ textarea{min-height:100px;resize:vertical}
         </div>
         <div id="timer" class="timer">∞</div>
       </div>
-    </div>
-    <div id="discussChaos" class="chaos-card hide" style="margin-top:0">
-      <div class="chaos-label">Chaos rules</div>
-      <div id="discussChaosList"></div>
     </div>
     <div class="panel">
       <div class="row space">
@@ -466,10 +498,13 @@ textarea{min-height:100px;resize:vertical}
         <div class="small">Secret word</div>
         <div id="resultWord" style="font-size:32px;font-weight:900;letter-spacing:-.04em;margin-top:3px">Word</div>
         <div class="divider"></div>
-        <div class="small">Imposter(s)</div>
-        <div id="resultImposter" style="font-size:20px;font-weight:850;margin-top:3px">Player</div>
-        <div id="resultHint" class="small" style="margin-top:6px"></div>
-        <div id="resultRoles" class="small hide" style="margin-top:6px"></div>
+        <div id="resultImposterLabel" class="small">Imposter</div>
+        <div id="resultImposter" style="font-size:26px;font-weight:900;letter-spacing:-.03em;margin-top:3px">Player</div>
+        <dl id="resultDetails" class="result-details hide"></dl>
+        <div id="resultChaos" class="result-chaos hide">
+          <div class="result-chaos-label">Chaos rules played</div>
+          <div id="resultChaosList" class="result-chaos-list"></div>
+        </div>
       </div>
       <div class="panel full">
         <div class="row space">
@@ -6649,12 +6684,12 @@ const CHAOS_RULES = [
     rule:"A caught imposter gets two tries at guessing the secret word.",
     clashes:["noLastGuess"] },
   { id:"sympathizer", side:"imposter", name:"Sympathizer", role:true,
-    rule:"One crew member secretly knows who the imposter is, and wins only if the imposter side wins." },
+    rule:"One crew member secretly wants the imposter to get away, but is not told who it is. They win (+4) only if no imposter is caught and they are not voted out themselves." },
   { id:"fool",        side:"imposter", name:"Fool", role:true,
-    rule:"One crew member secretly wins only if the group votes them out." },
+    rule:"One crew member secretly wins (+5) only if the group votes them out." },
 
   { id:"detective",   side:"crew", name:"Detective", role:true,
-    rule:"One crew member secretly knows who the imposter is. A caught imposter can still win by naming the detective." },
+    rule:"One crew member secretly knows who the imposter is. A caught imposter can still win by naming the detective, who then loses a point." },
   { id:"noLastGuess", side:"crew", name:"No last guess",
     rule:"A caught imposter does not get to guess the secret word.",
     clashes:["twoGuesses"] },
@@ -6666,7 +6701,7 @@ const CHAOS_RULES = [
   { id:"maybeNobody", side:"neutral", name:"Maybe nobody",
     rule:"There might be no imposter this round. The vote gets a No one option." },
   { id:"judge",       side:"neutral", name:"Judge",
-    rule:"A random player is the judge. No open discussion: after the clues, only the judge may ask questions, then the judge alone decides the vote." }
+    rule:"A random player is the judge. No open discussion: after the clues, only the judge may ask questions, then the judge alone decides the vote. A right call earns a crew judge +2, a wrong one costs them a point." }
 ];
 
 </script>
@@ -6683,7 +6718,7 @@ const K_SETTINGS = "fti_settings";
 const K_ACTIVE   = "fti_active_round";
 
 const $ = id => document.getElementById(id);
-const screens = ["setup","reveal","briefing","discussion","vote","verdict","guess","result"];
+const screens = ["setup","rules","reveal","briefing","discussion","vote","verdict","guess","result"];
 
 function readJSON(key, fallback){
   try{
@@ -6834,13 +6869,16 @@ function loadSettings(){
 
 /* ---------------- setup screen ---------------- */
 
+const GRIP = '<svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true">'
+  + [3,9,15].map(y => `<circle cx="3" cy="${y}" r="1.6"/><circle cx="9" cy="${y}" r="1.6"/>`).join("") + "</svg>";
 function renderPlayers(){
   const list = $("playerList");
   list.innerHTML = "";
   players.forEach((name,i) => {
     const row = document.createElement("div");
     row.className = "player";
-    row.innerHTML = `<div class="player-index">${i+1}</div><div class="player-name">${escapeHtml(name)}</div><button class="icon-btn" aria-label="Remove ${escapeAttr(name)}" data-remove="${i}">×</button>`;
+    row.dataset.i = i;
+    row.innerHTML = `<button class="drag-handle" type="button" aria-label="Move ${escapeAttr(name)}, position ${i+1} of ${players.length}. Drag, or use the arrow keys.">${GRIP}</button><div class="player-index">${i+1}</div><div class="player-name">${escapeHtml(name)}</div><button class="icon-btn" aria-label="Remove ${escapeAttr(name)}" data-remove="${i}">×</button>`;
     list.appendChild(row);
   });
   updateStartAvailability();
@@ -6851,6 +6889,84 @@ $("playerList").addEventListener("click", e => {
   if(!btn) return;
   players.splice(Number(btn.dataset.remove), 1);
   save(); renderPlayers(); haptic(BUZZ.tap);
+});
+
+/* Reorder players by dragging the handle (touch or mouse), or with the arrow keys on it.
+   The dragged row stays in the DOM and its neighbours move around it: re-inserting the
+   row itself would cut off the touch events of the finger holding it. */
+let drag = null;
+const playerRows = () => [...$("playerList").children];
+
+function placeDraggedRow(){
+  const { row, x, y, grabX, grabY } = drag;
+  const rows = playerRows();
+  row.style.transform = "";
+  const twoColumns = rows.length > 1 && Math.abs(rows[1].offsetTop - rows[0].offsetTop) < 2;
+  const w = row.offsetWidth, h = row.offsetHeight;
+  const left = twoColumns ? x - grabX : row.getBoundingClientRect().left;
+  const cx = left + w / 2, cy = y - grabY + h / 2;
+
+  const from = rows.indexOf(row);
+  let to = from, best = Infinity;
+  rows.forEach((r,k) => {
+    const b = r.getBoundingClientRect();
+    const d = Math.hypot(b.left + b.width / 2 - cx, b.top + b.height / 2 - cy);
+    if(d < best){ best = d; to = k; }
+  });
+  if(to > from) rows.slice(from + 1, to + 1).forEach(r => row.before(r));
+  if(to < from) rows.slice(to, from).reverse().forEach(r => row.after(r));
+  if(to !== from){
+    playerRows().forEach((r,k) => { r.querySelector(".player-index").textContent = k + 1; });
+    haptic(BUZZ.tap);
+  }
+  const slot = row.getBoundingClientRect();
+  row.style.transform = `translate(${left - slot.left}px, ${y - grabY - slot.top}px)`;
+}
+/* Long lists: keep scrolling while the finger rests near the top or bottom edge. */
+function dragScroll(){
+  if(!drag) return;
+  const edge = 80;
+  const step = drag.y < edge ? -8 : drag.y > window.innerHeight - edge ? 8 : 0;
+  if(step && drag.moved){
+    const before = window.scrollY;
+    window.scrollBy({top:step, behavior:"instant"});
+    if(window.scrollY !== before) placeDraggedRow();
+  }
+  requestAnimationFrame(dragScroll);
+}
+function endDrag(keep){
+  if(!drag) return;
+  const order = playerRows().map(r => players[Number(r.dataset.i)]);
+  drag = null;
+  document.body.classList.remove("dragging");
+  if(keep){ players = order; save(); }
+  renderPlayers();
+}
+$("playerList").addEventListener("pointerdown", e => {
+  const handle = e.target.closest(".drag-handle");
+  if(!handle || drag || e.button !== 0) return;
+  const row = handle.closest(".player"), b = row.getBoundingClientRect();
+  drag = { row, id:e.pointerId, x:e.clientX, y:e.clientY, grabX:e.clientX - b.left, grabY:e.clientY - b.top, moved:false };
+  row.classList.add("lifted");
+  document.body.classList.add("dragging");
+  requestAnimationFrame(dragScroll);
+});
+document.addEventListener("pointermove", e => {
+  if(!drag || e.pointerId !== drag.id) return;
+  drag.x = e.clientX; drag.y = e.clientY; drag.moved = true;
+  placeDraggedRow();
+});
+document.addEventListener("pointerup", e => { if(drag && e.pointerId === drag.id) endDrag(true); });
+document.addEventListener("pointercancel", e => { if(drag && e.pointerId === drag.id) endDrag(false); });
+$("playerList").addEventListener("keydown", e => {
+  const handle = e.target.closest(".drag-handle");
+  if(!handle || drag || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  const i = Number(handle.closest(".player").dataset.i), j = i + (e.key === "ArrowUp" ? -1 : 1);
+  if(j < 0 || j >= players.length) return;
+  [players[i], players[j]] = [players[j], players[i]];
+  save(); renderPlayers();
+  playerRows()[j].querySelector(".drag-handle").focus();
 });
 function updateStartAvailability(){
   $("startGame").disabled = players.length < 3 || players.length > 20;
@@ -7123,7 +7239,7 @@ function startGame(){
   const imposterIds = noImposter ? new Set() : randomImposters(requested, n);
 
   /* Secret roles go to distinct crew members. Detective and Sympathizer only make
-     sense when there is an imposter to know about, so rounds with no imposter skip
+     sense when there is an imposter to expose or protect, so rounds with no imposter skip
      them; the roles are secret, so nobody can tell they are missing. */
   const crewPool = shuffle([...Array(n).keys()].filter(i => !imposterIds.has(i)));
   const roles = {sympathizer:null, fool:null, detective:null};
@@ -7170,6 +7286,28 @@ function startGame(){
   stopTimer(); state.timerEndAt = null; state.timerRemaining = 0; state.timerPaused = false; state.timerFired = false;
 
   save(); saveSettings(); sound("start"); haptic(BUZZ.start);
+  if(activeChaos().length){ renderRules(); showScreen("rules"); }
+  else startReveal();
+}
+
+/* ---------------- chaos rules (shown once, before the cards go around) ---------------- */
+
+function chaosRuleText(id){
+  const judge = judgeName();
+  if(id === "judge" && judge){
+    return `${judge} is the judge. No open discussion: after the clues, only ${judge} may ask questions, then decides the vote alone. A right call earns a crew judge +2, a wrong one costs them a point.`;
+  }
+  return CHAOS_BY_ID[id].rule;
+}
+function renderRules(){
+  const ids = activeChaos();
+  $("rulesTitle").textContent = ids.length > 1 ? `${ids.length} rules this round.` : "One rule this round.";
+  $("rulesList").innerHTML = ids.map(id =>
+    `<div class="chaos-item"><div class="chaos-name">${escapeHtml(CHAOS_BY_ID[id].name)}</div>`
+    + `<div class="chaos-rule">${escapeHtml(chaosRuleText(id))}</div></div>`
+  ).join("");
+}
+function startReveal(){
   prepareReveal();
   showScreen("reveal");
 }
@@ -7186,41 +7324,37 @@ function prepareReveal(){
   $("revealSub").textContent = `Player ${i+1} of ${list.length} — hand the phone to ${name}.`;
   $("backPlayer").textContent = name.toUpperCase();
 
+  /* Every card has the same shape: a role, then a word (or a hint). Reading one
+     takes about as long whoever holds it, so reading time gives nothing away. */
+  const roles = state.round.roles;
+  const extras = [];
+  let role = "Crewmate", label = "Word", main = state.round.word;
+
   if(isImposter && mode === "undercover"){
     /* Looks exactly like a normal card. That is the whole point. */
-    $("frontEyebrow").textContent = "Your secret word";
-    $("frontSecret").textContent = state.round.decoy;
-    $("frontHint").textContent = "";
-  }else if(isImposter && mode === "blank"){
-    $("frontEyebrow").textContent = "You are the imposter";
-    $("frontSecret").textContent = "IMPOSTER";
-    $("frontHint").textContent = "No hint. Listen hard and bluff.";
+    main = state.round.decoy;
   }else if(isImposter){
-    $("frontEyebrow").textContent = "You are the imposter";
-    $("frontSecret").textContent = "IMPOSTER";
-    $("frontHint").textContent = `Hint: ${state.round.hint}`;
-  }else{
-    $("frontEyebrow").textContent = "Your secret word";
-    $("frontSecret").textContent = state.round.word;
-    $("frontHint").textContent = "";
+    role = "Imposter";
+    label = "Hint";
+    main = mode === "blank" ? "None" : state.round.hint;
+    const partners = [...state.round.imposterIds].filter(id => id !== i).map(id => list[id]);
+    if(state.round.impostersKnowEachOther && partners.length) extras.push(`Partner${partners.length>1?"s":""}: ${joinNames(partners)}`);
+    if(mode === "classic" && hasChaos("firstLetter")) extras.push(`First letter: ${firstLetterOf(state.round.word)}`);
+  }else if(i === roles.fool){
+    role = "Fool";
+  }else if(i === roles.sympathizer){
+    role = "Sympathizer";   // deliberately not told who the imposter is
+  }else if(i === roles.detective){
+    role = "Detective";
+    const imps = imposterNames();
+    extras.push(`Imposter${imps.length>1?"s":""}: ${joinNames(imps)}`);
   }
 
-  const partners = [...state.round.imposterIds].filter(id => id !== i).map(id => list[id]);
-  const showPartners = isImposter && mode !== "undercover" && state.round.impostersKnowEachOther && partners.length;
-  $("frontPartners").textContent = showPartners ? `Other imposter${partners.length>1?"s":""}: ${partners.join(", ")}` : "";
-  $("frontPartners").classList.toggle("hide", !showPartners);
-
-  /* Chaos extras: the imposter's first letter, or a crew member's secret role. */
-  const roles = state.round.roles;
-  const imps = imposterNames();
-  const whoIs = imps.length > 1 ? `The imposters are ${joinNames(imps)}.` : `The imposter is ${imps[0]}.`;
-  let extra = "";
-  if(isImposter && mode === "classic" && hasChaos("firstLetter")) extra = `First letter: ${firstLetterOf(state.round.word)}`;
-  else if(i === roles.sympathizer) extra = `You are the Sympathizer. ${whoIs} You win only if the imposter side wins.`;
-  else if(i === roles.detective)   extra = `You are the Detective. ${whoIs} Steer the vote quietly: a caught imposter can win by naming you.`;
-  else if(i === roles.fool)        extra = "You are the Fool. You win only if the group votes you out.";
-  $("frontRole").textContent = extra;
-  $("frontRole").classList.toggle("hide", !extra);
+  $("frontRole").textContent = role;
+  $("frontLabel").textContent = label;
+  $("frontSecret").textContent = main;
+  $("frontExtra").textContent = extras.join("\n");
+  $("frontExtra").classList.toggle("hide", !extras.length);
 
   $("secretCard").classList.remove("flipped");
   state.flipped = false;
@@ -7234,8 +7368,21 @@ function prepareReveal(){
   $("revealProgress").style.width = `${(i / list.length) * 100}%`;
   persist();
 }
+/* Shrink the role and word until they fit the card, instead of breaking mid-word. */
+function fitCard(){
+  const face = $("frontSecret").parentElement;
+  const shrink = (el, tooBig) => {
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while(size > 14 && tooBig()){ size -= 1; el.style.fontSize = `${size}px`; }
+  };
+  const els = [$("frontRole"), $("frontSecret")];   // role is the big line, the word the small one
+  els.forEach(el => { el.style.fontSize = ""; });
+  els.forEach(el => shrink(el, () => el.scrollWidth > el.clientWidth + 1));
+  shrink($("frontRole"), () => face.scrollHeight > face.clientHeight + 1);
+}
 function flipCard(){
   if(state.flipped) return;
+  fitCard();
   state.flipped = true;
   $("secretCard").classList.add("flipped");
   $("flipDot").classList.add("on");
@@ -7257,25 +7404,8 @@ function hideCard(){
 
 /* ---------------- briefing ---------------- */
 
-function chaosRuleText(id){
-  const judge = judgeName();
-  if(id === "judge" && judge){
-    return `${judge} is the judge. No open discussion: after the clues, only ${judge} may ask questions, then decides the vote alone.`;
-  }
-  return CHAOS_BY_ID[id].rule;
-}
-function renderChaosList(cardId, listId){
-  const ids = activeChaos();
-  $(cardId).classList.toggle("hide", !ids.length);
-  $(cardId).querySelector(".chaos-label").textContent = ids.length > 1 ? "Chaos rules" : "Chaos rule";
-  $(listId).innerHTML = ids.map(id =>
-    `<div class="chaos-item"><div class="chaos-name">${escapeHtml(CHAOS_BY_ID[id].name)}</div>`
-    + `<div class="chaos-rule">${escapeHtml(chaosRuleText(id))}</div></div>`
-  ).join("");
-}
 function renderBriefing(){
   $("startingPlayer").textContent = roster()[state.round.startingIndex];
-  renderChaosList("briefChaos","briefChaosList");
 }
 function startBriefing(){
   renderBriefing();
@@ -7333,7 +7463,6 @@ function renderDiscussion(){
     ? `One word per player. Then no open discussion: only ${judge}, the judge, asks questions.`
     : "One word per player. Keep clues useful, but do not say the secret word.";
   $("finishDiscussion").textContent = judge ? "Judge decides" : "Go to vote";
-  renderChaosList("discussChaos","discussChaosList");
   renderTimer();
 }
 
@@ -7626,10 +7755,28 @@ function computeOutcome(guessCorrect, reason){
   if(reason === "missed" || guessCorrect) return "imposters";
   return state.uncaughtIds.length === 0 ? "crew" : "split";
 }
-/* Base: imposter win +3 per imposter, crew win +1 per crew member, split pays both.
-   Chaos roles: the Fool scores only when voted out (+3, nobody else scores); the
-   Sympathizer scores like an imposter who got away; the Detective gets +2
-   instead of +1. A correct "No one" gives everyone but the Fool +1. */
+const POINTS = {
+  crew:1, imposter:3, sympathizer:4, fool:5,
+  detective:2, detectiveNamed:-1,
+  judgeRight:2, judgeWrong:-1
+};
+/* The Sympathizer wins only if no imposter was caught at all (a caught imposter who
+   steals the round does not count) and no vote accused the Sympathizer. */
+function sympathizerWon(winner){
+  const { roles, votes } = state.round;
+  return roles.sympathizer != null && winner === "imposters" && !state.caughtIds.length
+    && !votes.some(v => v.includes(roles.sympathizer));
+}
+/* How the final decision turned out for a crew judge. An imposter judge scores as an
+   imposter instead: a "wrong" call is what they want. */
+function judgePoints(winner){
+  if(["crew","split","clear"].includes(winner)) return POINTS.judgeRight;
+  if(winner === "imposters" && state.caughtIds.length) return 0;   // right call, stolen by the last chance
+  return POINTS.judgeWrong;
+}
+/* Imposter win pays each imposter, crew win pays each crew member, split pays the crew
+   and the imposters who got away. A voted-out Fool is the only winner of the round.
+   A correct "No one" pays everyone but the Fool. Scores may go negative. */
 function awardPoints(winner){
   const list = roster();
   const roles = state.round.roles;
@@ -7640,19 +7787,20 @@ function awardPoints(winner){
   };
   list.forEach((name,i) => {
     const isImposter = state.round.imposterIds.has(i);
-    if(winner === "fool"){ if(i === roles.fool) add(name, 3); return; }
-    if(winner === "empty") return;
-    if(i === roles.fool) return;
-    if(winner === "clear"){ add(name, 1); return; }
-    if(i === roles.sympathizer){ if(winner === "imposters" || winner === "split") add(name, 3); return; }
-    const crewPoints = i === roles.detective ? 2 : 1;
-    if(winner === "imposters"){
-      if(isImposter) add(name, 3);
-    }else if(winner === "crew"){
-      if(!isImposter) add(name, crewPoints);
-    }else{ // split: the crew caught someone, but at least one imposter survived
-      if(isImposter){ if(state.uncaughtIds.includes(i)) add(name, 3); }
-      else add(name, crewPoints);
+    const crewScores = winner === "crew" || winner === "split" || winner === "clear";
+    if(isImposter){
+      if(winner === "imposters" || (winner === "split" && state.uncaughtIds.includes(i))) add(name, POINTS.imposter);
+    }else if(i === roles.fool){
+      if(winner === "fool") add(name, POINTS.fool);
+    }else if(i === roles.sympathizer){
+      if(sympathizerWon(winner)) add(name, POINTS.sympathizer);
+    }else if(i === state.round.judge){
+      add(name, judgePoints(winner));
+    }else if(i === roles.detective){
+      if(crewScores) add(name, POINTS.detective);
+      else if(state.outcome.via === "detective" && state.outcome.guessCorrect) add(name, POINTS.detectiveNamed);
+    }else if(crewScores){
+      add(name, POINTS.crew);
     }
   });
   return points;
@@ -7677,7 +7825,7 @@ function resultBody(){
     : guessWordAllowed() ? "the guess was wrong"
     : "there was no last guess";
   if(winner === "fool"){
-    return `${list[r.roles.fool]} was the Fool and got voted out. Only the Fool scores this round.`;
+    return `${list[r.roles.fool]} was the Fool and got voted out. Only the Fool wins this round.`;
   }
   if(winner === "clear"){
     return `There was no imposter this round, and the group called it. Everyone scores${r.roles.fool != null ? " except the Fool" : ""}.`;
@@ -7703,6 +7851,28 @@ function resultBody(){
        + `${uncaught.length>1?"were":"was"} never found. The crew scores, and so ${uncaught.length>1?"do":"does"} `
        + `${uncaught.length>1?"the imposters who got away":"the imposter who got away"}.`;
 }
+/* One sentence per role whose score needs explaining. */
+function roleOutcomes(){
+  const list = roster();
+  const { roles, judge, votes, imposterIds } = state.round;
+  const { winner, guessCorrect, via } = state.outcome;
+  const out = [];
+  if(roles.sympathizer != null && winner === "imposters"){
+    const name = list[roles.sympathizer];
+    if(sympathizerWon(winner)) out.push(`${name}, the Sympathizer, wins too.`);
+    else if(state.caughtIds.length) out.push(`${name}, the Sympathizer, gets nothing because an imposter was caught.`);
+    else if(votes.some(v => v.includes(roles.sympathizer))) out.push(`${name}, the Sympathizer, was voted out and gets nothing.`);
+  }
+  if(roles.detective != null && via === "detective" && guessCorrect) out.push(`${list[roles.detective]} loses a point for being named.`);
+  if(judge != null && !imposterIds.has(judge)){
+    const p = judgePoints(winner);
+    if(p > 0) out.push(`${list[judge]} gets +${p} for the right call as judge.`);
+    if(p < 0) out.push(`${list[judge]} loses a point for the wrong call as judge.`);
+  }
+  return out.join(" ");
+}
+const signed = n => n > 0 ? `+${n}` : `−${Math.abs(n)}`;
+const scoreText = n => n < 0 ? signed(n) : String(n || 0);
 function renderResult(){
   const list = roster();
   const r = state.round;
@@ -7712,38 +7882,34 @@ function renderResult(){
   $("resultIcon").textContent = copy.icon;
   $("resultKicker").textContent = copy.kicker;
   $("resultTitle").textContent = copy.title;
-  $("resultText").textContent = resultBody();
+  $("resultText").textContent = [resultBody(), roleOutcomes()].filter(Boolean).join(" ");
   $("resultWord").textContent = r.word;
   $("resultImposter").textContent = r.imposterIds.size
     ? [...r.imposterIds].map(i => list[i]).join(", ")
     : "Nobody";
 
-  const many = r.imposterIds.size > 1;
-  let given = "";
-  if(r.revealGivenInfo && r.imposterIds.size){
-    if(r.mode === "classic"){
-      given = `Hint shown to the imposter${many?"s":""}: ${r.hint}`;
-      if(hasChaos("firstLetter")) given += `, plus the first letter ${firstLetterOf(r.word)}`;
-    }
-    else if(r.mode === "undercover") given = `Decoy word given to the imposter${many?"s":""}: ${r.decoy}`;
-    else given = `Blank mode — the imposter${many?"s were":" was"} given nothing.`;
-  }
-  const chaosNames = activeChaos().map(id => CHAOS_BY_ID[id].name);
-  const extra = chaosNames.length ? `Chaos: ${chaosNames.join(", ")}.` : "";
-  $("resultHint").textContent = [given, extra].filter(Boolean).join(" · ");
+  $("resultImposterLabel").textContent = r.imposterIds.size > 1 ? "Imposters" : "Imposter";
 
-  const roleBits = [];
-  if(r.judge != null) roleBits.push(`Judge: ${list[r.judge]}`);
-  if(r.roles.detective != null) roleBits.push(`Detective: ${list[r.roles.detective]}`);
-  if(r.roles.sympathizer != null) roleBits.push(`Sympathizer: ${list[r.roles.sympathizer]}`);
-  if(r.roles.fool != null) roleBits.push(`Fool: ${list[r.roles.fool]}`);
-  $("resultRoles").textContent = roleBits.join(" · ");
-  $("resultRoles").classList.toggle("hide", !roleBits.length);
+  const details = [];
+  if(r.revealGivenInfo && r.imposterIds.size){
+    if(r.mode === "undercover") details.push(["Decoy word given", r.decoy]);
+    else details.push(["Hint given", r.mode === "classic" ? r.hint : "None"]);
+    if(r.mode === "classic" && hasChaos("firstLetter")) details.push(["First letter given", firstLetterOf(r.word)]);
+  }
+  [["Judge", r.judge], ["Detective", r.roles.detective], ["Sympathizer", r.roles.sympathizer], ["Fool", r.roles.fool]]
+    .forEach(([label,i]) => { if(i != null) details.push([label, list[i]]); });
+  $("resultDetails").innerHTML = details.map(([k,v]) =>
+    `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("");
+  $("resultDetails").classList.toggle("hide", !details.length);
+
+  const chaos = activeChaos();
+  $("resultChaosList").innerHTML = chaos.map(id => `<span>${escapeHtml(CHAOS_BY_ID[id].name)}</span>`).join("");
+  $("resultChaos").classList.toggle("hide", !chaos.length);
 
   const points = state.points || {};
   const sorted = [...list].sort((a,b) => (scores[b]||0) - (scores[a]||0));
   $("scoreTable").innerHTML = sorted.map(n =>
-    `<div class="score-row"><div>${escapeHtml(n)} ${points[n] ? `<span class="small">(+${points[n]})</span>` : ""}</div><b>${scores[n]||0}</b></div>`
+    `<div class="score-row"><div>${escapeHtml(n)} ${points[n] ? `<span class="small">(${signed(points[n])})</span>` : ""}</div><b>${scoreText(scores[n])}</b></div>`
   ).join("");
 }
 /* via: "word" | "detective" | null — how a caught imposter tried to steal the round. */
@@ -7858,6 +8024,7 @@ function restoreRound(){
   state.timerFired = !!snap.timerFired;
 
   switch(snap.screen){
+    case "rules":      renderRules(); break;
     case "reveal":     prepareReveal(); break;      // always restores face-down, never leaks a card
     case "briefing":   renderBriefing(); break;
     case "discussion": renderDiscussion(); runTimer(); break;
@@ -7920,6 +8087,7 @@ $("secretCard").addEventListener("keydown", e => {
   if(e.key === "Enter" || e.key === " "){ e.preventDefault(); $("secretCard").click(); }
 });
 $("revealDone").addEventListener("click", hideCard);
+$("startReveal").addEventListener("click", () => { haptic(BUZZ.next); startReveal(); });
 $("nextPlayer").addEventListener("click", () => {
   haptic(BUZZ.next);
   state.revealIndex++;
