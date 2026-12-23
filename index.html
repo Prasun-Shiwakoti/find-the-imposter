@@ -147,6 +147,20 @@
     </div>
   </section>
 
+  <section id="rules" class="screen">
+    <div class="hero">
+      <div class="kicker">Chaos round</div>
+      <h2 id="rulesTitle">This round's rules.</h2>
+      <p class="subtitle">Read them out loud before anyone sees a card. They are not shown again during the round.</p>
+    </div>
+    <div class="chaos-card">
+      <div id="rulesList"></div>
+    </div>
+    <div class="action-bar">
+      <button id="startReveal" class="btn primary full" type="button">Everyone knows the rules</button>
+    </div>
+  </section>
+
   <section id="reveal" class="screen">
     <div class="hero">
       <div class="kicker">Private reveal</div>
@@ -168,7 +182,7 @@
             <div id="frontRole" class="card-role">Crewmate</div>
             <div class="role-sep"></div>
             <div id="frontLabel" class="eyebrow">Word</div>
-            <div id="frontSecret" class="secret">WORD</div>
+            <div id="frontSecret" class="card-word">WORD</div>
             <div id="frontExtra" class="extra hide"></div>
             <div class="card-instruction" style="color:#4f5661">Memorize it. Tap the card again to hide it.</div>
           </div>
@@ -194,10 +208,6 @@
         <div class="small">Suggested starting player</div>
         <div id="startingPlayer" style="font-size:20px;font-weight:850;margin-top:4px">Player</div>
       </div>
-      <div id="briefChaos" class="chaos-card hide">
-        <div class="chaos-label">Chaos rules</div>
-        <div id="briefChaosList"></div>
-      </div>
       <div class="action-bar" style="position:static;width:100%">
         <button id="startDiscussion" class="btn primary full" type="button">Start discussion</button>
       </div>
@@ -214,10 +224,6 @@
         </div>
         <div id="timer" class="timer">∞</div>
       </div>
-    </div>
-    <div id="discussChaos" class="chaos-card hide" style="margin-top:0">
-      <div class="chaos-label">Chaos rules</div>
-      <div id="discussChaosList"></div>
     </div>
     <div class="panel">
       <div class="row space">
@@ -297,10 +303,13 @@
         <div class="small">Secret word</div>
         <div id="resultWord" style="font-size:32px;font-weight:900;letter-spacing:-.04em;margin-top:3px">Word</div>
         <div class="divider"></div>
-        <div class="small">Imposter(s)</div>
-        <div id="resultImposter" style="font-size:20px;font-weight:850;margin-top:3px">Player</div>
-        <div id="resultHint" class="small" style="margin-top:6px"></div>
-        <div id="resultRoles" class="small hide" style="margin-top:6px"></div>
+        <div id="resultImposterLabel" class="small">Imposter</div>
+        <div id="resultImposter" style="font-size:26px;font-weight:900;letter-spacing:-.03em;margin-top:3px">Player</div>
+        <dl id="resultDetails" class="result-details hide"></dl>
+        <div id="resultChaos" class="result-chaos hide">
+          <div class="result-chaos-label">Chaos rules played</div>
+          <div id="resultChaosList" class="result-chaos-list"></div>
+        </div>
       </div>
       <div class="panel full">
         <div class="row space">

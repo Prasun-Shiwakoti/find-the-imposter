@@ -31,12 +31,12 @@ const CHAOS_RULES = [
     rule:"A caught imposter gets two tries at guessing the secret word.",
     clashes:["noLastGuess"] },
   { id:"sympathizer", side:"imposter", name:"Sympathizer", role:true,
-    rule:"One crew member secretly knows who the imposter is, and wins only if the imposter side wins." },
+    rule:"One crew member secretly wants the imposter to get away, but is not told who it is. They win (+4) only if no imposter is caught and they are not voted out themselves." },
   { id:"fool",        side:"imposter", name:"Fool", role:true,
-    rule:"One crew member secretly wins only if the group votes them out." },
+    rule:"One crew member secretly wins (+5) only if the group votes them out." },
 
   { id:"detective",   side:"crew", name:"Detective", role:true,
-    rule:"One crew member secretly knows who the imposter is. A caught imposter can still win by naming the detective." },
+    rule:"One crew member secretly knows who the imposter is. A caught imposter can still win by naming the detective, who then loses a point." },
   { id:"noLastGuess", side:"crew", name:"No last guess",
     rule:"A caught imposter does not get to guess the secret word.",
     clashes:["twoGuesses"] },
@@ -48,5 +48,5 @@ const CHAOS_RULES = [
   { id:"maybeNobody", side:"neutral", name:"Maybe nobody",
     rule:"There might be no imposter this round. The vote gets a No one option." },
   { id:"judge",       side:"neutral", name:"Judge",
-    rule:"A random player is the judge. No open discussion: after the clues, only the judge may ask questions, then the judge alone decides the vote." }
+    rule:"A random player is the judge. No open discussion: after the clues, only the judge may ask questions, then the judge alone decides the vote. A right call earns a crew judge +2, a wrong one costs them a point." }
 ];

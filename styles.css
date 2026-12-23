@@ -43,6 +43,9 @@ textarea{min-height:100px;resize:vertical}
 .player{display:flex;align-items:center;gap:10px;background:#0f1218;border:1px solid var(--line);border-radius:14px;padding:10px 11px}
 .player-index{width:28px;height:28px;border-radius:9px;background:var(--panel2);display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--muted)}
 .player-name{flex:1;font-weight:700}
+.drag-handle{width:32px;height:34px;margin:0 -4px 0 -6px;border:0;background:none;color:var(--muted);display:grid;place-items:center;cursor:grab;touch-action:none;-webkit-touch-callout:none;flex:0 0 auto}
+.player.lifted{position:relative;z-index:5;border-color:#dce2ea;background:#1c212b;box-shadow:0 12px 28px rgba(0,0,0,.45)}
+body.dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .icon-btn{width:34px;height:34px;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:10px}
 .add-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:10px}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -70,13 +73,14 @@ textarea{min-height:100px;resize:vertical}
 .face.back{background:linear-gradient(145deg,#1a1e28,#0f1218)}
 .face.front{transform:rotateY(180deg);background:linear-gradient(145deg,#f4f6f9,#cfd6e0);color:#0a0d12}
 .face .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:900;opacity:.6;margin-bottom:10px}
-.face .secret{font-size:clamp(38px,10vw,64px);font-weight:900;letter-spacing:-.05em;line-height:1}
+.face .secret{font-weight:900;letter-spacing:-.05em;line-height:1}
 .face.back .secret{font-size:30px}
-/* Card front: role, then word or hint. Same layout for every role. */
+/* Card front: a big role, then a smaller word or hint. Same layout for every role. */
 .face.front{text-align:center}
 .face.front .eyebrow{margin-bottom:4px}
-.face.front .card-role,.face.front .secret{max-width:100%;overflow-wrap:normal}
-.face .card-role{font-size:28px;font-weight:850;letter-spacing:-.02em;line-height:1.15}
+.face .card-role,.face .card-word{max-width:100%;overflow-wrap:normal}
+.face .card-role{font-size:clamp(38px,10vw,64px);font-weight:900;letter-spacing:-.05em;line-height:1.05}
+.face .card-word{font-size:28px;font-weight:850;letter-spacing:-.02em;line-height:1.15}
 .face .role-sep{width:46px;height:2px;background:rgba(10,13,18,.18);margin:18px 0;flex:0 0 auto}
 .face .extra{font-size:15px;line-height:1.4;font-weight:700;margin-top:12px;white-space:pre-line}
 .card-instruction{margin-top:16px;color:var(--muted);font-size:13px;line-height:1.45}
@@ -125,7 +129,7 @@ textarea{min-height:100px;resize:vertical}
   #reveal .hero .kicker{margin-bottom:5px}
   #reveal .hero .subtitle{font-size:12.5px;line-height:1.4}
   .face{padding:20px;border-radius:22px}
-  .face .secret{font-size:clamp(30px,8.5vw,50px)}
+  .face .card-role{font-size:clamp(30px,8.5vw,50px)}
   .face.back .secret{font-size:25px}
   .face .role-sep{margin:10px 0}
   .face .extra{margin-top:8px}
@@ -136,20 +140,19 @@ textarea{min-height:100px;resize:vertical}
 @media(max-height:600px){
   #reveal .hero .subtitle{display:none}
   .secret-card{min-height:170px}
-  .face .secret{font-size:clamp(26px,8vw,42px)}
   #passNote{display:none}
   .face.front{padding:10px 16px}
   .face.front .card-instruction{display:none}
-  .face .card-role{font-size:21px}
+  .face .card-role{font-size:clamp(26px,8vw,42px)}
+  .face .card-word{font-size:21px}
   .face .role-sep{margin:6px 0}
   .face .extra{font-size:13px;margin-top:4px}
 }
 
 /* ---------- Chaos mode ---------- */
 .chaos-card{background:linear-gradient(140deg,rgba(255,209,102,.12),rgba(255,107,107,.09));border:1px solid rgba(255,209,102,.3);border-radius:20px;padding:15px 16px;margin-top:14px;width:100%;text-align:left}
-.chaos-label{font-size:10px;letter-spacing:.16em;text-transform:uppercase;font-weight:900;color:var(--warn);margin-bottom:7px}
 .chaos-name{font-size:19px;font-weight:900;letter-spacing:-.02em;color:#ffe6a8}
-.chaos-rule{font-size:13px;line-height:1.5;color:#d8cfae;margin-top:5px}
+.chaos-rule{font-size:15px;line-height:1.5;color:#d8cfae;margin-top:5px}
 .chaos-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(255,209,102,.3);background:rgba(255,209,102,.08);color:var(--warn);padding:5px 10px;border-radius:999px;font-size:11px;font-weight:800}
 .chaos-item + .chaos-item{margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,209,102,.18)}
 
@@ -172,6 +175,18 @@ textarea{min-height:100px;resize:vertical}
 /* Guess: pick a path (word or detective) */
 .guess-choice{margin-top:14px;align-items:stretch}
 .guess-choice .btn{flex:1}
+
+/* Result: who was who and what the imposter was given */
+.result-details{margin:16px 0 0;text-align:left}
+.result-details>div{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 0;border-top:1px solid var(--line)}
+.result-details dt{font-size:15px;color:#c3c9d4;flex:0 0 auto}
+.result-details dd{margin:0;font-size:18px;font-weight:850;letter-spacing:-.01em;text-align:right;overflow-wrap:anywhere;min-width:0}
+.result-chaos{border-top:1px solid var(--line);margin-top:0;padding-top:13px;text-align:left}
+.result-details.hide + .result-chaos{margin-top:16px}
+.result-chaos-label{font-size:15px;color:#c3c9d4;margin-bottom:9px}
+.result-chaos-list{display:flex;flex-wrap:wrap;gap:8px}
+.result-chaos-list span{border:1px solid rgba(255,209,102,.3);background:rgba(255,209,102,.08);color:#ffe6a8;padding:7px 12px;border-radius:999px;font-size:14px;font-weight:800}
+#scoreTable{text-align:left}
 
 /* ---------- Undercover / result extras ---------- */
 .result-note{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}

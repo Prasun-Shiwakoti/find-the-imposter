@@ -10,7 +10,7 @@ const K_SETTINGS = "fti_settings";
 const K_ACTIVE   = "fti_active_round";
 
 const $ = id => document.getElementById(id);
-const screens = ["setup","reveal","briefing","discussion","vote","verdict","guess","result"];
+const screens = ["setup","rules","reveal","briefing","discussion","vote","verdict","guess","result"];
 
 function readJSON(key, fallback){
   try{
@@ -161,13 +161,16 @@ function loadSettings(){
 
 /* ---------------- setup screen ---------------- */
 
+const GRIP = '<svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true">'
+  + [3,9,15].map(y => `<circle cx="3" cy="${y}" r="1.6"/><circle cx="9" cy="${y}" r="1.6"/>`).join("") + "</svg>";
 function renderPlayers(){
   const list = $("playerList");
   list.innerHTML = "";
   players.forEach((name,i) => {
     const row = document.createElement("div");
     row.className = "player";
-    row.innerHTML = `<div class="player-index">${i+1}</div><div class="player-name">${escapeHtml(name)}</div><button class="icon-btn" aria-label="Remove ${escapeAttr(name)}" data-remove="${i}">×</button>`;
+    row.dataset.i = i;
+    row.innerHTML = `<button class="drag-handle" type="button" aria-label="Move ${escapeAttr(name)}, position ${i+1} of ${players.length}. Drag, or use the arrow keys.">${GRIP}</button><div class="player-index">${i+1}</div><div class="player-name">${escapeHtml(name)}</div><button class="icon-btn" aria-label="Remove ${escapeAttr(name)}" data-remove="${i}">×</button>`;
     list.appendChild(row);
   });
   updateStartAvailability();
@@ -178,6 +181,84 @@ $("playerList").addEventListener("click", e => {
   if(!btn) return;
   players.splice(Number(btn.dataset.remove), 1);
   save(); renderPlayers(); haptic(BUZZ.tap);
+});
+
+/* Reorder players by dragging the handle (touch or mouse), or with the arrow keys on it.
+   The dragged row stays in the DOM and its neighbours move around it: re-inserting the
+   row itself would cut off the touch events of the finger holding it. */
+let drag = null;
+const playerRows = () => [...$("playerList").children];
+
+function placeDraggedRow(){
+  const { row, x, y, grabX, grabY } = drag;
+  const rows = playerRows();
+  row.style.transform = "";
+  const twoColumns = rows.length > 1 && Math.abs(rows[1].offsetTop - rows[0].offsetTop) < 2;
+  const w = row.offsetWidth, h = row.offsetHeight;
+  const left = twoColumns ? x - grabX : row.getBoundingClientRect().left;
+  const cx = left + w / 2, cy = y - grabY + h / 2;
+
+  const from = rows.indexOf(row);
+  let to = from, best = Infinity;
+  rows.forEach((r,k) => {
+    const b = r.getBoundingClientRect();
+    const d = Math.hypot(b.left + b.width / 2 - cx, b.top + b.height / 2 - cy);
+    if(d < best){ best = d; to = k; }
+  });
+  if(to > from) rows.slice(from + 1, to + 1).forEach(r => row.before(r));
+  if(to < from) rows.slice(to, from).reverse().forEach(r => row.after(r));
+  if(to !== from){
+    playerRows().forEach((r,k) => { r.querySelector(".player-index").textContent = k + 1; });
+    haptic(BUZZ.tap);
+  }
+  const slot = row.getBoundingClientRect();
+  row.style.transform = `translate(${left - slot.left}px, ${y - grabY - slot.top}px)`;
+}
+/* Long lists: keep scrolling while the finger rests near the top or bottom edge. */
+function dragScroll(){
+  if(!drag) return;
+  const edge = 80;
+  const step = drag.y < edge ? -8 : drag.y > window.innerHeight - edge ? 8 : 0;
+  if(step && drag.moved){
+    const before = window.scrollY;
+    window.scrollBy({top:step, behavior:"instant"});
+    if(window.scrollY !== before) placeDraggedRow();
+  }
+  requestAnimationFrame(dragScroll);
+}
+function endDrag(keep){
+  if(!drag) return;
+  const order = playerRows().map(r => players[Number(r.dataset.i)]);
+  drag = null;
+  document.body.classList.remove("dragging");
+  if(keep){ players = order; save(); }
+  renderPlayers();
+}
+$("playerList").addEventListener("pointerdown", e => {
+  const handle = e.target.closest(".drag-handle");
+  if(!handle || drag || e.button !== 0) return;
+  const row = handle.closest(".player"), b = row.getBoundingClientRect();
+  drag = { row, id:e.pointerId, x:e.clientX, y:e.clientY, grabX:e.clientX - b.left, grabY:e.clientY - b.top, moved:false };
+  row.classList.add("lifted");
+  document.body.classList.add("dragging");
+  requestAnimationFrame(dragScroll);
+});
+document.addEventListener("pointermove", e => {
+  if(!drag || e.pointerId !== drag.id) return;
+  drag.x = e.clientX; drag.y = e.clientY; drag.moved = true;
+  placeDraggedRow();
+});
+document.addEventListener("pointerup", e => { if(drag && e.pointerId === drag.id) endDrag(true); });
+document.addEventListener("pointercancel", e => { if(drag && e.pointerId === drag.id) endDrag(false); });
+$("playerList").addEventListener("keydown", e => {
+  const handle = e.target.closest(".drag-handle");
+  if(!handle || drag || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+  e.preventDefault();
+  const i = Number(handle.closest(".player").dataset.i), j = i + (e.key === "ArrowUp" ? -1 : 1);
+  if(j < 0 || j >= players.length) return;
+  [players[i], players[j]] = [players[j], players[i]];
+  save(); renderPlayers();
+  playerRows()[j].querySelector(".drag-handle").focus();
 });
 function updateStartAvailability(){
   $("startGame").disabled = players.length < 3 || players.length > 20;
@@ -450,7 +531,7 @@ function startGame(){
   const imposterIds = noImposter ? new Set() : randomImposters(requested, n);
 
   /* Secret roles go to distinct crew members. Detective and Sympathizer only make
-     sense when there is an imposter to know about, so rounds with no imposter skip
+     sense when there is an imposter to expose or protect, so rounds with no imposter skip
      them; the roles are secret, so nobody can tell they are missing. */
   const crewPool = shuffle([...Array(n).keys()].filter(i => !imposterIds.has(i)));
   const roles = {sympathizer:null, fool:null, detective:null};
@@ -497,6 +578,28 @@ function startGame(){
   stopTimer(); state.timerEndAt = null; state.timerRemaining = 0; state.timerPaused = false; state.timerFired = false;
 
   save(); saveSettings(); sound("start"); haptic(BUZZ.start);
+  if(activeChaos().length){ renderRules(); showScreen("rules"); }
+  else startReveal();
+}
+
+/* ---------------- chaos rules (shown once, before the cards go around) ---------------- */
+
+function chaosRuleText(id){
+  const judge = judgeName();
+  if(id === "judge" && judge){
+    return `${judge} is the judge. No open discussion: after the clues, only ${judge} may ask questions, then decides the vote alone. A right call earns a crew judge +2, a wrong one costs them a point.`;
+  }
+  return CHAOS_BY_ID[id].rule;
+}
+function renderRules(){
+  const ids = activeChaos();
+  $("rulesTitle").textContent = ids.length > 1 ? `${ids.length} rules this round.` : "One rule this round.";
+  $("rulesList").innerHTML = ids.map(id =>
+    `<div class="chaos-item"><div class="chaos-name">${escapeHtml(CHAOS_BY_ID[id].name)}</div>`
+    + `<div class="chaos-rule">${escapeHtml(chaosRuleText(id))}</div></div>`
+  ).join("");
+}
+function startReveal(){
   prepareReveal();
   showScreen("reveal");
 }
@@ -531,8 +634,10 @@ function prepareReveal(){
     if(mode === "classic" && hasChaos("firstLetter")) extras.push(`First letter: ${firstLetterOf(state.round.word)}`);
   }else if(i === roles.fool){
     role = "Fool";
-  }else if(i === roles.detective || i === roles.sympathizer){
-    role = i === roles.detective ? "Detective" : "Sympathizer";
+  }else if(i === roles.sympathizer){
+    role = "Sympathizer";   // deliberately not told who the imposter is
+  }else if(i === roles.detective){
+    role = "Detective";
     const imps = imposterNames();
     extras.push(`Imposter${imps.length>1?"s":""}: ${joinNames(imps)}`);
   }
@@ -562,10 +667,10 @@ function fitCard(){
     let size = parseFloat(getComputedStyle(el).fontSize);
     while(size > 14 && tooBig()){ size -= 1; el.style.fontSize = `${size}px`; }
   };
-  const els = [$("frontRole"), $("frontSecret")];
+  const els = [$("frontRole"), $("frontSecret")];   // role is the big line, the word the small one
   els.forEach(el => { el.style.fontSize = ""; });
   els.forEach(el => shrink(el, () => el.scrollWidth > el.clientWidth + 1));
-  shrink($("frontSecret"), () => face.scrollHeight > face.clientHeight + 1);
+  shrink($("frontRole"), () => face.scrollHeight > face.clientHeight + 1);
 }
 function flipCard(){
   if(state.flipped) return;
@@ -591,25 +696,8 @@ function hideCard(){
 
 /* ---------------- briefing ---------------- */
 
-function chaosRuleText(id){
-  const judge = judgeName();
-  if(id === "judge" && judge){
-    return `${judge} is the judge. No open discussion: after the clues, only ${judge} may ask questions, then decides the vote alone.`;
-  }
-  return CHAOS_BY_ID[id].rule;
-}
-function renderChaosList(cardId, listId){
-  const ids = activeChaos();
-  $(cardId).classList.toggle("hide", !ids.length);
-  $(cardId).querySelector(".chaos-label").textContent = ids.length > 1 ? "Chaos rules" : "Chaos rule";
-  $(listId).innerHTML = ids.map(id =>
-    `<div class="chaos-item"><div class="chaos-name">${escapeHtml(CHAOS_BY_ID[id].name)}</div>`
-    + `<div class="chaos-rule">${escapeHtml(chaosRuleText(id))}</div></div>`
-  ).join("");
-}
 function renderBriefing(){
   $("startingPlayer").textContent = roster()[state.round.startingIndex];
-  renderChaosList("briefChaos","briefChaosList");
 }
 function startBriefing(){
   renderBriefing();
@@ -667,7 +755,6 @@ function renderDiscussion(){
     ? `One word per player. Then no open discussion: only ${judge}, the judge, asks questions.`
     : "One word per player. Keep clues useful, but do not say the secret word.";
   $("finishDiscussion").textContent = judge ? "Judge decides" : "Go to vote";
-  renderChaosList("discussChaos","discussChaosList");
   renderTimer();
 }
 
@@ -960,10 +1047,28 @@ function computeOutcome(guessCorrect, reason){
   if(reason === "missed" || guessCorrect) return "imposters";
   return state.uncaughtIds.length === 0 ? "crew" : "split";
 }
-/* Base: imposter win +3 per imposter, crew win +1 per crew member, split pays both.
-   Chaos roles: the Fool scores only when voted out (+3, nobody else scores); the
-   Sympathizer scores like an imposter who got away; the Detective gets +2
-   instead of +1. A correct "No one" gives everyone but the Fool +1. */
+const POINTS = {
+  crew:1, imposter:3, sympathizer:4, fool:5,
+  detective:2, detectiveNamed:-1,
+  judgeRight:2, judgeWrong:-1
+};
+/* The Sympathizer wins only if no imposter was caught at all (a caught imposter who
+   steals the round does not count) and no vote accused the Sympathizer. */
+function sympathizerWon(winner){
+  const { roles, votes } = state.round;
+  return roles.sympathizer != null && winner === "imposters" && !state.caughtIds.length
+    && !votes.some(v => v.includes(roles.sympathizer));
+}
+/* How the final decision turned out for a crew judge. An imposter judge scores as an
+   imposter instead: a "wrong" call is what they want. */
+function judgePoints(winner){
+  if(["crew","split","clear"].includes(winner)) return POINTS.judgeRight;
+  if(winner === "imposters" && state.caughtIds.length) return 0;   // right call, stolen by the last chance
+  return POINTS.judgeWrong;
+}
+/* Imposter win pays each imposter, crew win pays each crew member, split pays the crew
+   and the imposters who got away. A voted-out Fool is the only winner of the round.
+   A correct "No one" pays everyone but the Fool. Scores may go negative. */
 function awardPoints(winner){
   const list = roster();
   const roles = state.round.roles;
@@ -974,19 +1079,20 @@ function awardPoints(winner){
   };
   list.forEach((name,i) => {
     const isImposter = state.round.imposterIds.has(i);
-    if(winner === "fool"){ if(i === roles.fool) add(name, 3); return; }
-    if(winner === "empty") return;
-    if(i === roles.fool) return;
-    if(winner === "clear"){ add(name, 1); return; }
-    if(i === roles.sympathizer){ if(winner === "imposters" || winner === "split") add(name, 3); return; }
-    const crewPoints = i === roles.detective ? 2 : 1;
-    if(winner === "imposters"){
-      if(isImposter) add(name, 3);
-    }else if(winner === "crew"){
-      if(!isImposter) add(name, crewPoints);
-    }else{ // split: the crew caught someone, but at least one imposter survived
-      if(isImposter){ if(state.uncaughtIds.includes(i)) add(name, 3); }
-      else add(name, crewPoints);
+    const crewScores = winner === "crew" || winner === "split" || winner === "clear";
+    if(isImposter){
+      if(winner === "imposters" || (winner === "split" && state.uncaughtIds.includes(i))) add(name, POINTS.imposter);
+    }else if(i === roles.fool){
+      if(winner === "fool") add(name, POINTS.fool);
+    }else if(i === roles.sympathizer){
+      if(sympathizerWon(winner)) add(name, POINTS.sympathizer);
+    }else if(i === state.round.judge){
+      add(name, judgePoints(winner));
+    }else if(i === roles.detective){
+      if(crewScores) add(name, POINTS.detective);
+      else if(state.outcome.via === "detective" && state.outcome.guessCorrect) add(name, POINTS.detectiveNamed);
+    }else if(crewScores){
+      add(name, POINTS.crew);
     }
   });
   return points;
@@ -1011,7 +1117,7 @@ function resultBody(){
     : guessWordAllowed() ? "the guess was wrong"
     : "there was no last guess";
   if(winner === "fool"){
-    return `${list[r.roles.fool]} was the Fool and got voted out. Only the Fool scores this round.`;
+    return `${list[r.roles.fool]} was the Fool and got voted out. Only the Fool wins this round.`;
   }
   if(winner === "clear"){
     return `There was no imposter this round, and the group called it. Everyone scores${r.roles.fool != null ? " except the Fool" : ""}.`;
@@ -1037,6 +1143,28 @@ function resultBody(){
        + `${uncaught.length>1?"were":"was"} never found. The crew scores, and so ${uncaught.length>1?"do":"does"} `
        + `${uncaught.length>1?"the imposters who got away":"the imposter who got away"}.`;
 }
+/* One sentence per role whose score needs explaining. */
+function roleOutcomes(){
+  const list = roster();
+  const { roles, judge, votes, imposterIds } = state.round;
+  const { winner, guessCorrect, via } = state.outcome;
+  const out = [];
+  if(roles.sympathizer != null && winner === "imposters"){
+    const name = list[roles.sympathizer];
+    if(sympathizerWon(winner)) out.push(`${name}, the Sympathizer, wins too.`);
+    else if(state.caughtIds.length) out.push(`${name}, the Sympathizer, gets nothing because an imposter was caught.`);
+    else if(votes.some(v => v.includes(roles.sympathizer))) out.push(`${name}, the Sympathizer, was voted out and gets nothing.`);
+  }
+  if(roles.detective != null && via === "detective" && guessCorrect) out.push(`${list[roles.detective]} loses a point for being named.`);
+  if(judge != null && !imposterIds.has(judge)){
+    const p = judgePoints(winner);
+    if(p > 0) out.push(`${list[judge]} gets +${p} for the right call as judge.`);
+    if(p < 0) out.push(`${list[judge]} loses a point for the wrong call as judge.`);
+  }
+  return out.join(" ");
+}
+const signed = n => n > 0 ? `+${n}` : `−${Math.abs(n)}`;
+const scoreText = n => n < 0 ? signed(n) : String(n || 0);
 function renderResult(){
   const list = roster();
   const r = state.round;
@@ -1046,38 +1174,34 @@ function renderResult(){
   $("resultIcon").textContent = copy.icon;
   $("resultKicker").textContent = copy.kicker;
   $("resultTitle").textContent = copy.title;
-  $("resultText").textContent = resultBody();
+  $("resultText").textContent = [resultBody(), roleOutcomes()].filter(Boolean).join(" ");
   $("resultWord").textContent = r.word;
   $("resultImposter").textContent = r.imposterIds.size
     ? [...r.imposterIds].map(i => list[i]).join(", ")
     : "Nobody";
 
-  const many = r.imposterIds.size > 1;
-  let given = "";
-  if(r.revealGivenInfo && r.imposterIds.size){
-    if(r.mode === "classic"){
-      given = `Hint shown to the imposter${many?"s":""}: ${r.hint}`;
-      if(hasChaos("firstLetter")) given += `, plus the first letter ${firstLetterOf(r.word)}`;
-    }
-    else if(r.mode === "undercover") given = `Decoy word given to the imposter${many?"s":""}: ${r.decoy}`;
-    else given = `Blank mode — the imposter${many?"s were":" was"} given nothing.`;
-  }
-  const chaosNames = activeChaos().map(id => CHAOS_BY_ID[id].name);
-  const extra = chaosNames.length ? `Chaos: ${chaosNames.join(", ")}.` : "";
-  $("resultHint").textContent = [given, extra].filter(Boolean).join(" · ");
+  $("resultImposterLabel").textContent = r.imposterIds.size > 1 ? "Imposters" : "Imposter";
 
-  const roleBits = [];
-  if(r.judge != null) roleBits.push(`Judge: ${list[r.judge]}`);
-  if(r.roles.detective != null) roleBits.push(`Detective: ${list[r.roles.detective]}`);
-  if(r.roles.sympathizer != null) roleBits.push(`Sympathizer: ${list[r.roles.sympathizer]}`);
-  if(r.roles.fool != null) roleBits.push(`Fool: ${list[r.roles.fool]}`);
-  $("resultRoles").textContent = roleBits.join(" · ");
-  $("resultRoles").classList.toggle("hide", !roleBits.length);
+  const details = [];
+  if(r.revealGivenInfo && r.imposterIds.size){
+    if(r.mode === "undercover") details.push(["Decoy word given", r.decoy]);
+    else details.push(["Hint given", r.mode === "classic" ? r.hint : "None"]);
+    if(r.mode === "classic" && hasChaos("firstLetter")) details.push(["First letter given", firstLetterOf(r.word)]);
+  }
+  [["Judge", r.judge], ["Detective", r.roles.detective], ["Sympathizer", r.roles.sympathizer], ["Fool", r.roles.fool]]
+    .forEach(([label,i]) => { if(i != null) details.push([label, list[i]]); });
+  $("resultDetails").innerHTML = details.map(([k,v]) =>
+    `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("");
+  $("resultDetails").classList.toggle("hide", !details.length);
+
+  const chaos = activeChaos();
+  $("resultChaosList").innerHTML = chaos.map(id => `<span>${escapeHtml(CHAOS_BY_ID[id].name)}</span>`).join("");
+  $("resultChaos").classList.toggle("hide", !chaos.length);
 
   const points = state.points || {};
   const sorted = [...list].sort((a,b) => (scores[b]||0) - (scores[a]||0));
   $("scoreTable").innerHTML = sorted.map(n =>
-    `<div class="score-row"><div>${escapeHtml(n)} ${points[n] ? `<span class="small">(+${points[n]})</span>` : ""}</div><b>${scores[n]||0}</b></div>`
+    `<div class="score-row"><div>${escapeHtml(n)} ${points[n] ? `<span class="small">(${signed(points[n])})</span>` : ""}</div><b>${scoreText(scores[n])}</b></div>`
   ).join("");
 }
 /* via: "word" | "detective" | null — how a caught imposter tried to steal the round. */
@@ -1192,6 +1316,7 @@ function restoreRound(){
   state.timerFired = !!snap.timerFired;
 
   switch(snap.screen){
+    case "rules":      renderRules(); break;
     case "reveal":     prepareReveal(); break;      // always restores face-down, never leaks a card
     case "briefing":   renderBriefing(); break;
     case "discussion": renderDiscussion(); runTimer(); break;
@@ -1254,6 +1379,7 @@ $("secretCard").addEventListener("keydown", e => {
   if(e.key === "Enter" || e.key === " "){ e.preventDefault(); $("secretCard").click(); }
 });
 $("revealDone").addEventListener("click", hideCard);
+$("startReveal").addEventListener("click", () => { haptic(BUZZ.next); startReveal(); });
 $("nextPlayer").addEventListener("click", () => {
   haptic(BUZZ.next);
   state.revealIndex++;
